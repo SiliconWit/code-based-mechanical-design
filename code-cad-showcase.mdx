@@ -769,6 +769,226 @@ for script in SCRIPTS:
 print("\nDone! Check the output/ directory for STEP, STL, and GLB files.")
 ```
 
+## Engineering problems
+
+<InArticleAd />
+
+
+Each problem uses one of the scripts above. You can check every number by changing the parameters in the script and reading what it prints.
+
+### Problem 1: Cable organizer for a control cabinet
+
+A technician wants a printed comb on the door of a control cabinet to hold 10 sensor cables. Each cable is 6 mm thick, so the slots are 7 mm wide, with 2.5 mm walls. The cable organizer script sizes the part from these numbers.
+
+```text
+   wall      slot
+   2.5 mm    7 mm
+   ┌──┐     ┌──┐     ┌──┐            ┌──┐
+   │  │     │  │     │  │            │  │
+   │  │     │  │     │  │   10 slots │  │
+   │  └─────┘  └─────┘  └─── ... ────┘  │
+   │                 base               │
+   └────────────────────────────────────┘
+   ◄──────────── total_w = ? ──────────►
+```
+
+**Given:**
+- `n_slots = 10`, `slot_w = 7.0` mm, `wall = 2.5` mm
+- `total_w = n_slots * slot_w + (n_slots + 1) * wall`
+- The printer bed is 180 mm wide, and the part lies along it
+
+**Find:** the width of the organizer, and the largest number of slots that fits on the bed, with one line of Python that computes it.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Width for 10 slots.** Ten slots and eleven walls:
+
+   $$w = 10 \times 7.0 + 11 \times 2.5 = 70 + 27.5 = 97.5 \text{ mm}$$ ✅
+
+2. **Width for any slot count.** Each slot adds one slot and one wall, $7.0 + 2.5 = 9.5$ mm, and one extra wall closes the end:
+
+   $$w = 9.5\,n + 2.5 \le 180 \quad\Rightarrow\quad n \le \frac{180 - 2.5}{9.5} = 18.7$$ ✅
+
+3. **Round down.** A part with 18.7 slots does not exist, and 19 slots would be too wide, so $n = 18$. In Python:
+
+   ```python
+   n_max = int((bed_w - wall) // (slot_w + wall))   # 18
+   ```
+
+   ✅
+
+4. **Answer and check.** <span data-check="97.5" data-unit="mm" data-label="Width for 10 slots" /> <span data-check="18" data-unit="slots" data-label="Most slots on the bed" data-tol="0.1" /> The 10-slot organizer is 97.5 mm wide. With 18 slots it is $18 \times 7.0 + 19 \times 2.5 = 173.5$ mm, which fits; with 19 slots it is 183.0 mm, which does not. Always round a count down, never to the nearest whole number. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Vent plate for a motor driver enclosure
+
+A motor driver in a closed box gets hot. You make the side panel from the perforated plate script and want to know how much of the panel is open to the air.
+
+```text
+   ┌─────────────────────────────────────┐   ▲
+   │   o   o   o   o   o   o   o   o     │   │
+   │                                     │   │
+   │   o   o   o   o   o   o   o   o     │  90 mm
+   │                                     │   │
+   │   o   o   o   o   o   o   o   o     │   │
+   └─────────────────────────────────────┘   ▼
+   ◄──────────────── 120 mm ────────────►
+     margin 10 mm, holes 5 mm, spacing s
+```
+
+**Given:**
+- Plate 120 mm by 90 mm, margin 10 mm, hole diameter 5 mm
+- Spacing 8 mm in both directions
+- `nx = int((length - 2 * margin) / spacing_x) + 1`, and the same for `ny`
+- The thermal design asks for at least 25 % open area
+
+**Find:** the number of holes and the open area at 8 mm spacing, and the largest whole-millimetre spacing that gives at least 25 % open area.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Holes along the length.** The holes may spread over $120 - 2 \times 10 = 100$ mm:
+
+   $$n_x = \text{int}(100 / 8) + 1 = 12 + 1 = 13$$ ✅
+
+2. **Holes across the width.** Over $90 - 20 = 70$ mm:
+
+   $$n_y = \text{int}(70 / 8) + 1 = 8 + 1 = 9, \qquad N = 13 \times 9 = 117 \text{ holes}$$ ✅
+
+3. **Open area at 8 mm.** One hole is $\pi \times 5^2/4 = 19.63$ mm², and the plate is $120 \times 90 = 10800$ mm²:
+
+   $$\frac{117 \times 19.63}{10800} = \frac{2297}{10800} = 21.3\ \%$$ ✅
+
+   This is below 25 %, so the holes must be closer.
+
+4. **Try 7 mm.** $n_x = \text{int}(100/7) + 1 = 15$ and $n_y = \text{int}(70/7) + 1 = 11$, so 165 holes:
+
+   $$\frac{165 \times 19.63}{10800} = 30.0\ \%$$ ✅
+
+5. **Answer and check.** <span data-check="117" data-unit="holes" data-label="Holes at 8 mm spacing" data-tol="0.1" /> <span data-check="21.3" data-unit="%" data-label="Open area at 8 mm" /> <span data-check="7" data-unit="mm" data-label="Largest spacing for 25 % open" data-tol="0.1" /> At 8 mm the plate has 117 holes and 21.3 % open area. At 7 mm it has 165 holes and 30.0 %, so 7 mm is the largest whole-millimetre spacing that passes. The web between two holes is then $7 - 5 = 2$ mm, still thick enough to print or punch. Note that at 8 mm the holes span only $12 \times 8 = 96$ mm of the 100 mm: `int()` drops the part of a gap that does not fit, and `rarray()` centres the grid, so 2 mm is left at each end. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Planetary stage for a small gear motor
+
+A small DC gear motor needs a planetary stage with a 12-tooth sun and a 48-tooth ring, module 1 mm, and three planets. You set the parameters of the planetary gear script, then check one thing the script does not check: whether neighbouring planets hit each other.
+
+```text
+   section along one diameter of the stage
+
+   ┃ ring ┃  planet  │   sun    │  planet  ┃ ring ┃
+   ┃      ┃◄── z_p ─►│◄─ 12 T ─►│◄── z_p ─►┃      ┃
+          ◄─── ring pitch circle, 48 T ────►
+
+   three planets, 120 degrees apart on the orbit radius
+```
+
+**Given:**
+- `module = 1.0` mm, `sun_z = 12`, ring 48 teeth, `n_planets = 3`
+- From the script: `ring_z = sun_z + 2 * planet_z`, `orbit_r = sun_r + planet_r`, and the ring's outer radius is `m * z_ring / 2 + 3 * m`
+- Tip diameter of a gear: $m(z + 2)$
+
+**Find:** the planet tooth count, the orbit radius, the outer diameter of the ring, and the clear gap between the tips of two neighbouring planets.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Planet teeth.** From `ring_z = sun_z + 2 * planet_z`:
+
+   $$z_p = \frac{48 - 12}{2} = 18$$ ✅
+
+2. **Orbit radius.** Pitch radii are $m z / 2$: the sun is 6 mm and a planet is 9 mm.
+
+   $$r_{orbit} = 6 + 9 = 15 \text{ mm}$$ ✅
+
+3. **Ring outer diameter.**
+
+   $$r_{outer} = \frac{1 \times 48}{2} + 3 \times 1 = 27 \text{ mm}, \qquad D = 54 \text{ mm}$$ ✅
+
+4. **Distance between two planet centres.** They sit on a 15 mm circle, 120° apart:
+
+   $$c = 2 r_{orbit} \sin 60° = 2 \times 15 \times 0.866 = 25.98 \text{ mm}$$ ✅
+
+5. **Gap between the tips.** A planet's tip diameter is $1 \times (18 + 2) = 20$ mm:
+
+   $$g = 25.98 - 20 = 5.98 \text{ mm}$$ ✅
+
+6. **Answer and check.** <span data-check="18" data-unit="teeth" data-label="Planet teeth" data-tol="0.1" /> <span data-check="15" data-unit="mm" data-label="Orbit radius" /> <span data-check="54" data-unit="mm" data-label="Ring outer diameter" /> <span data-check="5.98" data-unit="mm" data-label="Gap between planet tips" /> The planets have 18 teeth, run on a 15 mm orbit, and clear each other by 5.98 mm inside a 54 mm ring. A second check for equal spacing: $(12 + 48)/3 = 20$ is a whole number, so the three planets can mesh at 120° apart. With four planets, $c = 2 \times 15 \times \sin 45° = 21.2$ mm, and the gap would be only 1.2 mm. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: Helix model of a return spring
+
+A valve actuator uses a compression spring to close the valve. You model it with the helical spring script, and the model must leave a gap between the coils, or the sweep makes coils that overlap.
+
+```text
+   section through the spring, cut along its axis
+
+        ◄──── coil_d = 20 mm ────►
+       (●)                              ▲
+                                (●)     │
+       (●)                              │
+                                (●)   36 mm
+       (●)                              │
+                                (●)     ▼
+
+   pitch: distance between two ● on the same side
+   gap = pitch - wire_d
+```
+
+**Given:**
+- `wire_d = 3.0` mm, `coil_d = 20.0` mm
+- Height of the helix: `height = pitch * n_turns` must be 36 mm
+- The gap between coils must be at least 3 mm
+
+**Find:** the smallest pitch, the number of turns, and how far the spring can be pressed before the coils touch. Also write a check that stops the script when the coils would overlap.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Smallest pitch.** The gap is the pitch less the wire:
+
+   $$p = d + g = 3.0 + 3.0 = 6.0 \text{ mm}$$ ✅
+
+2. **Number of turns.**
+
+   $$n = \frac{36}{6.0} = 6 \text{ turns}$$ ✅
+
+3. **Travel before the coils touch.** Each turn closes by its gap:
+
+   $$\delta = n\,g = 6 \times 3.0 = 18 \text{ mm}$$ ✅
+
+4. **Check in the script.** Put this after the parameters:
+
+   ```python
+   if pitch <= wire_d:
+       raise ValueError(f"pitch {pitch} mm must be larger than wire_d {wire_d} mm")
+   ```
+
+   ✅
+
+5. **Answer and check.** <span data-check="6.0" data-unit="mm" data-label="Smallest pitch" /> <span data-check="6" data-unit="turns" data-label="Number of turns" data-tol="0.1" /> <span data-check="18" data-unit="mm" data-label="Travel before the coils touch" /> A 6 mm pitch with 6 turns gives the 36 mm helix and 18 mm of travel. This is geometry only: whether the wire survives 18 mm of travel is a stress question, which the spring design lesson answers with the Wahl factor. ✅
+
+</Steps>
+
+</details>
+
 ## What the course builds next
 
 No shape here was checked against a load, a standard or a temperature. Each lesson that follows builds one kind of part and checks it by calculation:
