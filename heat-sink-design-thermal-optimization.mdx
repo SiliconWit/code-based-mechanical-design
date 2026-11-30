@@ -1038,7 +1038,7 @@ print("Exported: heatsink_optimized.step, heatsink_optimized.stl")
 ```
 
 :::tip[Instrument it]
-The model predicts a junction temperature, and the only way to trust it is to measure. Put a temperature sensor (an NTC thermistor, a TMP117 or a DS18B20) on the case of the part and another on the base of the heat sink, and divide the difference to the air by the power to get the real thermal resistance. An [ESP32 or STM32](/education/sensor-actuator-interfacing-stm32/) can read them and also act: drive a fan or reduce the load when the temperature climbs.
+The model predicts a junction temperature, and only a measurement tells you whether to trust it. Fix a TMP117 or a DS18B20 to the case of the part with thermal paste, put a second one on the base of the heat sink and a third in the air stream, and log the power the part dissipates. The temperature difference to the air divided by the power gives the real thermal resistance, which you compare with the design value. Let the board itself drive the fan or reduce the load as the temperature climbs; any logger can keep the readings, and [siliconwit.io](https://siliconwit.io), our monitoring service, keeps them as a record that shows a clogged fin or a failing fan as a slow rise.
 :::
 
 ## Thermal Verification Summary
