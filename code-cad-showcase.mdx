@@ -769,6 +769,91 @@ for script in SCRIPTS:
 print("\nDone! Check the output/ directory for STEP, STL, and GLB files.")
 ```
 
+## A Picture of Your Part
+
+A STEP file opens in CAD, but a report, a quote or a web page needs a picture. The pictures of the parts on this course's pages are made the same way as the parts: by code. Blender, the free 3D program, can be driven entirely from a Python script and run without opening its window, so a picture follows the part every time the part changes.
+
+Install Blender 4.2 or newer from blender.org. Save this as `render_part.py` next to your scripts:
+
+```python title="render_part.py"
+"""Render STL parts to a PNG picture with Blender, from the command line.
+
+    blender -b -P render_part.py -- picture.png output/07_spring.stl [more.stl ...]
+
+The camera frames all the parts, three soft lights shine on them, and the
+background is left clear (transparent PNG), ready for a page or a report.
+"""
+import bpy, sys, math
+from mathutils import Vector
+
+args = sys.argv[sys.argv.index("--") + 1:]
+out_png, stl_files = args[0], args[1:]
+COLORS = [(0.05, 0.35, 0.30), (0.80, 0.80, 0.78), (0.85, 0.45, 0.10), (0.20, 0.35, 0.75)]
+
+for o in list(bpy.data.objects):            # start from an empty scene
+    bpy.data.objects.remove(o, do_unlink=True)
+
+parts = []
+for i, path in enumerate(stl_files):
+    bpy.ops.wm.stl_import(filepath=path, global_scale=0.001)   # mm to m
+    obj = bpy.context.selected_objects[0]
+    mat = bpy.data.materials.new(f"m{i}")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (*COLORS[i % len(COLORS)], 1)
+    bsdf.inputs["Roughness"].default_value = 0.45
+    obj.data.materials.append(mat)
+    obj.data.set_sharp_from_angle(angle=0.6)   # smooth curves, crisp edges
+    parts.append(obj)
+
+bpy.context.view_layer.update()
+pts = [o.matrix_world @ Vector(c) for o in parts for c in o.bound_box]
+lo = Vector([min(p[i] for p in pts) for i in range(3)])
+hi = Vector([max(p[i] for p in pts) for i in range(3)])
+centre, radius = (lo + hi) / 2, (hi - lo).length / 2
+
+scene = bpy.context.scene
+target = bpy.data.objects.new("target", None)
+scene.collection.objects.link(target)
+target.location = centre
+
+def aim(obj):
+    c = obj.constraints.new("TRACK_TO")
+    c.target, c.track_axis, c.up_axis = target, "TRACK_NEGATIVE_Z", "UP_Y"
+
+cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+scene.collection.objects.link(cam)
+scene.camera = cam
+cam.data.lens = 60
+fov = 2 * math.atan(cam.data.sensor_width / 2 / cam.data.lens) * 9 / 16   # the picture is 16:9
+cam.location = centre + Vector((1.0, -1.25, 0.95)).normalized() * radius / math.tan(fov / 2) / 0.8
+aim(cam)
+
+for name, offset, power in (("key", (1.2, -0.8, 1.6), 1.0), ("fill", (-1.4, -0.6, 0.6), 0.35), ("rim", (-0.3, 1.5, 1.0), 0.55)):
+    light = bpy.data.objects.new(name, bpy.data.lights.new(name, "AREA"))
+    light.data.energy = power * 48 * (3 * radius) ** 2
+    light.data.size = 2 * radius
+    light.location = centre + Vector(offset) * radius * 3
+    scene.collection.objects.link(light)
+    aim(light)
+
+scene.render.engine = "BLENDER_EEVEE"
+scene.render.film_transparent = True
+scene.view_settings.view_transform = "Standard"
+scene.render.resolution_x, scene.render.resolution_y = 1280, 720
+scene.render.filepath = out_png
+bpy.ops.render.render(write_still=True)
+print("wrote", out_png)
+```
+
+Then make a picture of any part the examples exported:
+
+```bash
+blender -b -P render_part.py -- spring.png output/07_spring.stl
+```
+
+`-b` runs Blender without its window, `-P` runs the script, and everything after `--` goes to the script: first the picture to write, then one or more STL files. Give several STL files to show parts together, for example the gears of the planetary set, each in its own colour. The background is transparent, so the picture sits on any page. Change `COLORS`, the camera direction `(1.0, -1.25, 0.95)` or the light powers to suit your house style, and the next run uses them for every part.
+
 ## Engineering problems
 
 <InArticleAd />
