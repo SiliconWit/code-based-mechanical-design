@@ -1073,6 +1073,254 @@ Load a torsion spring only in the direction that tightens the coil. Loading it o
 The real rate of a spring often differs from the calculated one, because wire diameter varies in manufacture and a spring relaxes over time. Press it against a load cell and read the travel with a dial gauge to get the true force-deflection curve. An ESP32 or STM32 can log it. On a spring that holds a preload, send the force over MQTT to a broker you run, or to [siliconwit.io](https://siliconwit.io), our monitoring service, to keep the record that shows relaxation over thousands of cycles; it works with any MQTT client.
 :::
 
+## Engineering problems
+
+<InArticleAd />
+
+
+Problems 1 to 3 follow one spring from its rate to its model. Each number can be checked with `wahl_factor()`, `music_wire_tensile_strength()` and `goodman_fatigue_check()` from this lesson.
+
+### Problem 1: Rate of a valve return spring
+
+A solenoid valve on a machine's air line closes with a music wire compression spring. The spring is pressed 10 mm when the valve opens.
+
+```text
+        F │   from the solenoid plunger
+          ▼
+     ┌────┴────┐
+     │  O   O  │
+     │  O   O  │   d = 1.6 mm, D = 12 mm
+     │  O   O  │   8 active coils
+     └────┬────┘
+          ▲
+        F │   valve body
+```
+
+**Given:**
+- Music wire: $G = 81700$ MPa, $d = 1.6$ mm
+- Mean coil diameter $D = 12$ mm, $N_a = 8$
+- $k = \dfrac{G d^4}{8 D^3 N_a}$
+
+**Find:** the spring index, the spring rate, and the force at 10 mm of deflection.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Spring index.**
+
+   $$C = \frac{12}{1.6} = 7.5$$ ✅
+
+   Inside the range 4 to 12.
+
+2. **Spring rate.**
+
+   $$k = \frac{81700 \times 1.6^4}{8 \times 12^3 \times 8} = \frac{81700 \times 6.554}{110592} = 4.84 \text{ N/mm}$$ ✅
+
+3. **Force at 10 mm.**
+
+   $$F = 4.84 \times 10 = 48.4 \text{ N}$$ ✅
+
+4. **Answer and check.** <span data-check="7.5" data-unit="" data-label="Spring index" /> <span data-check="4.84" data-unit="N/mm" data-label="Spring rate" /> <span data-check="48.4" data-unit="N" data-label="Force at 10 mm" /> The spring pushes back with 48.4 N when the valve is open; the solenoid must give more than this. Check the $d^4$ rule: with 1.4 mm wire the rate would fall to $4.84 \times (1.4/1.6)^4 = 2.84$ N/mm. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Is the valve spring strong enough?
+
+The same spring, $d = 1.6$ mm and $D = 12$ mm, carries 48.4 N when the valve is open. It is loaded only a few times an hour, so a static check is enough.
+
+**Given:**
+- $F = 48.4$ N, $C = 7.5$
+- $K_w = \dfrac{4C - 1}{4C - 4} + \dfrac{0.615}{C}$, $\tau_{max} = K_w \dfrac{8 F D}{\pi d^3}$
+- Music wire: $S_{ut} = 2211 / d^{0.145}$ MPa, $S_{sy} = 0.45\,S_{ut}$
+- Required static safety factor: 1.3
+
+**Find:** the Wahl factor, the largest shear stress, the shear yield strength and the safety factor.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Wahl factor.**
+
+   $$K_w = \frac{29}{26} + \frac{0.615}{7.5} = 1.115 + 0.082 = 1.197$$ ✅
+
+2. **Largest shear stress.**
+
+   $$\tau_{max} = 1.197 \times \frac{8 \times 48.4 \times 12}{\pi \times 1.6^3} = 1.197 \times 361.1 = 432 \text{ MPa}$$ ✅
+
+3. **Strength of 1.6 mm wire.**
+
+   $$S_{ut} = \frac{2211}{1.6^{0.145}} = 2065 \text{ MPa}, \qquad S_{sy} = 0.45 \times 2065 = 929 \text{ MPa}$$ ✅
+
+4. **Safety factor.**
+
+   $$n_s = \frac{929}{432} = 2.15$$ ✅
+
+5. **Answer and check.** <span data-check="1.197" data-unit="" data-label="Wahl factor" data-tol="0.005" /> <span data-check="432" data-unit="MPa" data-label="Largest shear stress" /> <span data-check="929" data-unit="MPa" data-label="Shear yield strength" /> <span data-check="2.15" data-unit="" data-label="Static safety factor" /> The spring is safe with $n_s = 2.15$, well above 1.3. Without the Wahl factor the stress would read 361 MPa, 16.5 % too low. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Free length, pitch and the model
+
+You now model the valve spring with squared-and-ground ends. Its largest deflection is 10 mm, and the reserve before the coils touch is 15 % of that.
+
+```text
+   ┌─────────┐   ▲
+   │  O   O  │   │
+   │  O   O  │   │  L_f = ?
+   │  O   O  │   │
+   └─────────┘   ▼
+   8 active coils + 2 closed end coils
+   pitch p: distance between two rows of O
+```
+
+**Given:**
+- $d = 1.6$ mm, $D = 12$ mm, $N_a = 8$
+- $L_s = (N_a + 2)\,d$, $L_f = L_s + \delta_{max} + \delta_{clash}$, $p = (L_f - 2d)/N_a$
+- $\delta_{max} = 10$ mm, $\delta_{clash} = 0.15 \times 10$ mm
+- Guide the spring on a rod when $L_f / D > 4$
+
+**Find:** the solid height, the free length, the pitch and $L_f/D$, and write the call that builds the model.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Solid height.**
+
+   $$L_s = (8 + 2) \times 1.6 = 16.0 \text{ mm}$$ ✅
+
+2. **Free length.**
+
+   $$L_f = 16.0 + 10 + 1.5 = 27.5 \text{ mm}$$ ✅
+
+3. **Pitch.**
+
+   $$p = \frac{27.5 - 3.2}{8} = 3.04 \text{ mm}$$ ✅
+
+4. **Buckling check.**
+
+   $$\frac{L_f}{D} = \frac{27.5}{12} = 2.29$$ ✅
+
+   Below 4, so no guide rod is needed.
+
+5. **The model.**
+
+   ```python
+   spring = compression_spring(d=1.6, D=12.0, N_a=8, L_f=27.5,
+                               end_type="squared_ground")
+   cq.exporters.export(spring, "valve_spring.step")
+   ```
+
+   ✅
+
+6. **Answer and check.** <span data-check="16.0" data-unit="mm" data-label="Solid height" /> <span data-check="27.5" data-unit="mm" data-label="Free length" /> <span data-check="3.04" data-unit="mm" data-label="Pitch" /> <span data-check="2.29" data-unit="" data-label="Free length over coil diameter" /> The gap between active coils is $3.04 - 1.6 = 1.44$ mm, and 8 gaps give 11.5 mm of travel, the 10 mm plus the 1.5 mm reserve. Measure the length of the model's bounding box: it should be 27.5 mm. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: Cam follower spring in a packaging machine
+
+A cam pushes a follower that folds carton flaps, and a music wire spring keeps the follower on the cam. The spring force cycles from 30 N to 90 N on every carton, millions of times a year. You check it for infinite life.
+
+```text
+           ┌───────┐
+           │  cam  │
+           └───┬───┘
+               │ follower
+          ┌────┴────┐
+          │  O   O  │   30 N on the base circle
+          │  O   O  │   90 N at full lift
+          │  O   O  │
+          └────┬────┘
+           machine frame
+```
+
+**Given:**
+- $d = 1.8$ mm, $D = 14.4$ mm, so $C = 8$ and $K_w = 1.184$
+- $F_{min} = 30$ N, $F_{max} = 90$ N
+- $S_{ut} = 2211/1.8^{0.145} = 2030$ MPa, $S_{su} = 0.67\,S_{ut}$, $S_{se} = 0.30\,S_{ut}$, or $0.40\,S_{ut}$ when shot peened
+- Goodman: $\dfrac{\tau_a}{S_{se}} + \dfrac{\tau_m}{S_{su}} = \dfrac{1}{n_f}$; required $n_f = 1.5$
+
+**Find:** the alternating and mean shear stresses, and the fatigue safety factor without and with shot peening.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Split the load.**
+
+   $$F_a = \frac{90 - 30}{2} = 30 \text{ N}, \qquad F_m = \frac{90 + 30}{2} = 60 \text{ N}$$ ✅
+
+2. **Stresses.** $8 D / (\pi d^3) = 8 \times 14.4/(\pi \times 5.832) = 6.288$ per mm²:
+
+   $$\tau_a = 1.184 \times 30 \times 6.288 = 223 \text{ MPa}, \qquad \tau_m = 2 \tau_a = 447 \text{ MPa}$$ ✅
+
+3. **Strengths.**
+
+   $$S_{su} = 0.67 \times 2030 = 1360 \text{ MPa}, \qquad S_{se} = 609 \text{ MPa (plain)}, \quad 812 \text{ MPa (peened)}$$ ✅
+
+4. **Safety factor, plain wire.**
+
+   $$\frac{1}{n_f} = \frac{223}{609} + \frac{447}{1360} = 0.367 + 0.329 = 0.695, \qquad n_f = 1.44$$ ✅
+
+5. **Safety factor, shot peened.**
+
+   $$\frac{1}{n_f} = \frac{223}{812} + 0.329 = 0.275 + 0.329 = 0.604, \qquad n_f = 1.66$$ ✅
+
+6. **Answer and check.** <span data-check="223" data-unit="MPa" data-label="Alternating shear stress" /> <span data-check="447" data-unit="MPa" data-label="Mean shear stress" /> <span data-check="1.44" data-unit="" data-label="Safety factor, plain" /> <span data-check="1.66" data-unit="" data-label="Safety factor, shot peened" /> Plain wire gives 1.44, below the 1.5 required; shot peening raises it to 1.66 for the same size. The static check also passes: $0.45 \times 2030 / (1.184 \times 90 \times 6.288) = 1.36$. Order the spring shot peened, or use 2.0 mm wire. Run `goodman_fatigue_check(30, 90, 14.4, 1.8, 2030.4)` to see 1.44. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: How fast can the cam run?
+
+The lesson's final spring ($d = 2$ mm, $D = 16$ mm, $N_a = 10$) is fitted to a cam that lifts once per turn. Its natural frequency must stay at least 13 times the cam frequency, or the coils surge.
+
+**Given:**
+- $f_n = \dfrac{d}{2\pi N_a D^2}\sqrt{\dfrac{G}{2\rho}}$ in SI units
+- $d = 0.002$ m, $D = 0.016$ m, $N_a = 10$, $G = 81.7 \times 10^9$ Pa, $\rho = 7850$ kg/m³
+
+**Find:** the natural frequency, the largest cam frequency, and the largest cam speed in rpm.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Wave speed term.**
+
+   $$\sqrt{\frac{81.7 \times 10^9}{2 \times 7850}} = \sqrt{5.204 \times 10^6} = 2281 \text{ m/s}$$ ✅
+
+2. **Natural frequency.**
+
+   $$f_n = \frac{0.002}{2\pi \times 10 \times 0.016^2} \times 2281 = 0.1243 \times 2281 = 284 \text{ Hz}$$ ✅
+
+3. **Largest cam frequency.**
+
+   $$f_{cam} = \frac{284}{13} = 21.8 \text{ Hz}$$ ✅
+
+4. **Largest cam speed.**
+
+   $$n = 21.8 \times 60 = 1309 \text{ rpm}$$ ✅
+
+5. **Answer and check.** <span data-check="284" data-unit="Hz" data-label="Natural frequency" /> <span data-check="21.8" data-unit="Hz" data-label="Largest cam frequency" /> <span data-check="1309" data-unit="rpm" data-label="Largest cam speed" /> The spring rings at 284 Hz, close to the lesson's "about 280 Hz", so the cam may turn at up to about 1300 rpm. To run faster, use fewer active coils: with 6 coils $f_n$ rises to 473 Hz, but the rate rises too, so the stresses must be checked again. ✅
+
+</Steps>
+
+</details>
+
 ## Summary and Key Takeaways
 
 <InArticleAd />
