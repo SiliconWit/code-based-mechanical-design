@@ -1308,6 +1308,215 @@ def make_countersunk(size, length, thread_type="cosmetic"):
     return head.union(thread)
 ```
 
+## Engineering problems
+
+<InArticleAd />
+
+
+### Problem 1: Thread of a motor mounting bolt
+
+An M10 bolt holds the foot of an electric motor to its steel base. The bolt is tightened to a clamp force of 15 kN. You want the stress where the bolt is thinnest, and you want to know how far the model thread is from the real one.
+
+```text
+     side view of the thread, M10
+
+     ╱╲    ╱╲    ╱╲    ╱╲    ╱╲    ╱╲      ▲  crests at d = 10 mm
+    ╱  ╲  ╱  ╲  ╱  ╲  ╱  ╲  ╱  ╲  ╱  ╲     │
+   ╱    ╲╱    ╲╱    ╲╱    ╲╱    ╲╱    ╲    ▼  roots at d3
+     ◄─ P ─►      P = 1.5 mm
+```
+
+**Given:**
+- M10 coarse: $d = 10$ mm, $P = 1.5$ mm
+- Real minor diameter: $d_3 = d - 1.2269 P$
+- Minor diameter of the model (basic profile): $d - 1.0825 P$
+- Clamp force: $F = 15$ kN
+
+**Find:** the minor diameter $d_3$, the tensile stress on the area at $d_3$, and how much larger the model's area at its minor diameter is, in percent.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Real minor diameter.**
+
+   $$d_3 = 10 - 1.2269 \times 1.5 = 8.160 \text{ mm}$$ ✅
+
+   This matches the M10 row of the thread table.
+
+2. **Stress at the root.** The area at $d_3$ is $\pi \times 8.160^2 / 4 = 52.29$ mm²:
+
+   $$\sigma = \frac{F}{A} = \frac{15000}{52.29} = 287 \text{ MPa}$$ ✅
+
+3. **Minor diameter of the model.** The basic profile cuts less deep:
+
+   $$d_{model} = 10 - 1.0825 \times 1.5 = 8.376 \text{ mm}, \qquad A_{model} = \frac{\pi \times 8.376^2}{4} = 55.10 \text{ mm}^2$$ ✅
+
+4. **Difference.**
+
+   $$\frac{55.10 - 52.29}{52.29} = 5.4\ \%$$ ✅
+
+5. **Answer and check.** <span data-check="8.160" data-unit="mm" data-label="Minor diameter" /> <span data-check="287" data-unit="MPa" data-label="Stress at the root" /> <span data-check="5.4" data-unit="%" data-label="Extra area in the model" data-tol="0.2" /> The bolt carries 287 MPa at its root, below the 640 MPa yield of a property class 8.8 bolt. A stress taken from the model's thread would be 5.4 % too low, so take strength from the table value $d_3$, never from the model. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Bolt length for a bracket joint
+
+A steel sensor bracket, 6 mm thick, is bolted to an 8 mm aluminum plate of a machine frame with an M8 hex bolt, a washer under the head, a washer under the nut, and an ISO 4032 nut. Your library holds bolts in the lengths 10, 16, 20, 25, 30, 40 and 50 mm.
+
+```text
+            ┌───────────┐  bolt head, k = 5.3 mm
+            └──┬─────┬──┘
+          ═════╪═════╪═════   washer, 1.6 mm
+     ┌─────────┤     ├─────────┐
+     │ bracket │     │  6 mm   │
+     ├─────────┤     ├─────────┤
+     │ plate   │     │  8 mm   │
+     └─────────┤     ├─────────┘
+          ═════╪═════╪═════   washer, 1.6 mm
+            ┌──┴─────┴──┐
+            │    nut    │     m = 6.8 mm
+            └──┬─────┬──┘
+               │     │        at least 2 threads stick out
+               └─────┘
+```
+
+**Given:**
+- Grip: $6 + 8 = 14$ mm
+- ISO 7089 M8 washer: $h = 1.6$ mm; ISO 4032 M8 nut: $m = 6.8$ mm
+- M8 pitch $P = 1.25$ mm; at least two full threads must stand out of the nut
+- ISO 4014 M8 thread length: $b = 22$ mm
+
+**Find:** the shortest bolt length that works, the library length you choose, and how far the chosen bolt stands out of the nut.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Stack under the head.** Washer, grip, washer and nut:
+
+   $$1.6 + 14 + 1.6 + 6.8 = 24.0 \text{ mm}$$ ✅
+
+2. **Add the thread that must stand out.**
+
+   $$l_{min} = 24.0 + 2 \times 1.25 = 26.5 \text{ mm}$$ ✅
+
+3. **Choose from the library.** The next length up is 30 mm (25 mm is too short). ✅
+
+4. **Length out of the nut.**
+
+   $$30 - 24.0 = 6.0 \text{ mm}$$ ✅
+
+5. **Answer and check.** <span data-check="26.5" data-unit="mm" data-label="Shortest bolt length" /> <span data-check="30" data-unit="mm" data-label="Library length" data-tol="0.1" /> <span data-check="6.0" data-unit="mm" data-label="Length out of the nut" /> Choose the M8x30. It stands 6.0 mm out of the nut, almost five threads. Its plain shank is $30 - 22 = 8$ mm long, so the thread starts inside the bracket; this is normal for short bolts. Call `make_bolted_joint("M8", 30, 14)` to see the stack, and measure the nut's position in the viewer. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Nut trap in a printed sensor housing
+
+A printed housing for a proximity sensor holds an M5 nut in a six-sided pocket, so the mounting bolt can be tightened from the other side. Printed holes come out a little small, so the pocket gets 0.3 mm of clearance across the flats and 0.2 mm in depth.
+
+```text
+      top view of the pocket
+
+            ◄── e ──►
+              _____
+             ╱     ╲
+            ╱   ○   ╲    ▲
+            ╲       ╱    s + 0.3
+             ╲_____╱     ▼
+                ◄── 7 mm ──►│ outer wall of the housing
+```
+
+**Given:**
+- ISO 4032 M5 nut: $s = 8.0$ mm, $m = 4.7$ mm
+- CadQuery `polygon(6, diameter)` takes the diameter across the corners
+- The centre of the pocket is 7 mm from the outer wall, and a corner can point at that wall
+
+**Find:** the depth of the pocket, the across-corners value to pass to `polygon()`, the thinnest wall left, and the CadQuery lines that cut the pocket.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Width and depth of the pocket.**
+
+   $$s_p = 8.0 + 0.3 = 8.3 \text{ mm}, \qquad t = 4.7 + 0.2 = 4.9 \text{ mm}$$ ✅
+
+2. **Across corners.** A regular hexagon has $e = s / \cos 30°$:
+
+   $$e = \frac{8.3}{0.8660} = 9.584 \text{ mm}$$ ✅
+
+3. **Thinnest wall.** A corner lies $e/2$ from the centre:
+
+   $$w = 7 - \frac{9.584}{2} = 2.21 \text{ mm}$$ ✅
+
+4. **The code.**
+
+   ```python
+   s_p = HEX_NUT_DATA["M5"]["s"] + 0.3
+   e_p = s_p / math.cos(math.radians(30))
+   depth = HEX_NUT_DATA["M5"]["m"] + 0.2
+   housing = (housing.faces("<Z").workplane()
+              .polygon(6, e_p).cutBlind(-depth))
+   ```
+
+   ✅
+
+5. **Answer and check.** <span data-check="4.9" data-unit="mm" data-label="Pocket depth" /> <span data-check="9.58" data-unit="mm" data-label="Across corners for polygon()" /> <span data-check="2.21" data-unit="mm" data-label="Thinnest wall" /> Pass 9.58 mm, not 8.3 mm: with 8.3 mm the pocket would be 7.19 mm across the flats, and the nut would not go in. The 2.21 mm wall is about five lines of a 0.4 mm nozzle, enough for a nut that is only held, not loaded hard. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: Growing the library for a machine builder
+
+A machine builder asks you to add two lengths, 12 mm and 35 mm, to the batch script. The script still skips any bolt or screw shorter than 1.5 times its diameter, and it writes one STEP and one STL for each part.
+
+**Given:**
+- Sizes M3, M4, M5, M6, M8, M10, M12, M14, M16, M20
+- New lengths: 10, 12, 16, 20, 25, 30, 35, 40, 50 mm
+- Rule in the script: `if length < THREAD_DATA[size]["d"] * 1.5: continue`
+- 10 nuts and 10 washers, as before
+
+**Find:** how many bolts the script now makes, and how many files it writes in total.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Shortest length for each size.** $1.5d$ is 4.5, 6, 7.5 and 9 mm for M3 to M6, so all 9 lengths pass for each: $4 \times 9 = 36$ bolts. ✅
+
+2. **The larger sizes.**
+
+   | Size | $1.5d$ (mm) | Lengths that pass | Count |
+   |---|---|---|---|
+   | M8 | 12 | 12 to 50 | 8 |
+   | M10 | 15 | 16 to 50 | 7 |
+   | M12 | 18 | 20 to 50 | 6 |
+   | M14 | 21 | 25 to 50 | 5 |
+   | M16 | 24 | 25 to 50 | 5 |
+   | M20 | 30 | 30 to 50 | 4 |
+
+   Sum: $8 + 7 + 6 + 5 + 5 + 4 = 35$, so $36 + 35 = 71$ bolts. ✅
+
+3. **Files.** The same 71 sizes as socket cap screws, plus 10 nuts and 10 washers, two files each:
+
+   $$(71 + 71 + 10 + 10) \times 2 = 324 \text{ files}$$ ✅
+
+4. **Answer and check.** <span data-check="71" data-unit="bolts" data-label="Bolts made" data-tol="0.1" /> <span data-check="324" data-unit="files" data-label="Files written" data-tol="0.1" /> The script now makes 71 bolts and writes 324 files, against 56 bolts and 264 files before. Check by running it: the last line prints `file_count`. Note that M8x12 passes the rule exactly at $12 = 1.5 \times 8$, because the test is `<`, not `<=`. ✅
+
+</Steps>
+
+</details>
+
 ## Summary
 
 <InArticleAd />
