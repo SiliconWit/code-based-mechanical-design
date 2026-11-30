@@ -1375,6 +1375,209 @@ Give the mounting holes clearance. Screws pulled too tight can bend the base and
   </TabItem>
 </Tabs>
 
+## Engineering problems
+
+<InArticleAd />
+
+
+Problems 3 and 4 use `thermal_resistance_plate_fin()` from this lesson; run it with the values given to check the numbers.
+
+### Problem 1: Heat sink target for a motor driver MOSFET
+
+A MOSFET in a TO-220 package switches a 24 V conveyor motor. It turns 8 W into heat inside a control cabinet where the air can reach 50 °C. It is mounted on its heat sink with an insulating thermal pad.
+
+```text
+   junction         case            sink            air, 50 °C
+     Tj ───[ Rjc ]───┬───[ Rcs ]───┬───[ Rsa ]─── Ta
+          1.0 °C/W        0.8 °C/W        ? °C/W
+                Q = 8 W flows from left to right
+```
+
+**Given:**
+- $Q = 8$ W, $T_{j,max} = 150$ °C, $T_a = 50$ °C
+- $R_{jc} = 1.0$ °C/W (datasheet), $R_{cs} = 0.8$ °C/W (thermal pad)
+- Design margin: target 80 % of the largest allowed $R_{sa}$, as in the lesson's example
+
+**Find:** the largest total resistance, the largest $R_{sa}$, and the design target for $R_{sa}$.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Largest total resistance.**
+
+   $$R_{total} = \frac{T_{j,max} - T_a}{Q} = \frac{150 - 50}{8} = 12.5 \text{ °C/W}$$ ✅
+
+2. **Largest $R_{sa}$.** Take away the two resistances you cannot design:
+
+   $$R_{sa,max} = 12.5 - 1.0 - 0.8 = 10.7 \text{ °C/W}$$ ✅
+
+3. **Design target.**
+
+   $$R_{sa,target} = 0.8 \times 10.7 = 8.56 \text{ °C/W}$$ ✅
+
+4. **Answer and check.** <span data-check="12.5" data-unit="°C/W" data-label="Largest total resistance" /> <span data-check="10.7" data-unit="°C/W" data-label="Largest sink resistance" /> <span data-check="8.56" data-unit="°C/W" data-label="Design target" /> Design the heat sink for 8.56 °C/W or less. The pad costs 0.8 °C/W, or 6.4 °C of junction temperature at 8 W; paste at 0.3 °C/W would save 4 °C, but the pad is there to insulate the tab from the heat sink. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: How much power the finished heat sink can take
+
+The lesson's optimized heat sink, solved again at its real temperatures, gives $R_{sa} \approx 6.3$ °C/W. The regulator it cools may later carry a higher load, and you want to know the limit.
+
+**Given:**
+- $R_{jc} = 1.5$ °C/W, $R_{cs} = 0.3$ °C/W, $R_{sa} = 6.3$ °C/W
+- $T_a = 40$ °C, $T_{j,max} = 125$ °C
+- Present load: $Q = 5$ W
+
+**Find:** the junction temperature at 5 W, and the largest power the regulator can turn into heat before the junction reaches 125 °C.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Total resistance.**
+
+   $$R_{total} = 1.5 + 0.3 + 6.3 = 8.1 \text{ °C/W}$$ ✅
+
+2. **Junction temperature at 5 W.**
+
+   $$T_j = 40 + 5 \times 8.1 = 80.5 \text{ °C}$$ ✅
+
+3. **Largest power.**
+
+   $$Q_{max} = \frac{125 - 40}{8.1} = 10.5 \text{ W}$$ ✅
+
+4. **Answer and check.** <span data-check="80.5" data-unit="°C" data-label="Junction temperature at 5 W" /> <span data-check="10.5" data-unit="W" data-label="Largest power" /> At 5 W the junction runs at 80.5 °C, near the "about 80 °C" the lesson finds. The limit is 10.5 W, but treat it as an upper bound: at a higher power the sink runs hotter, the air moves faster, and $R_{sa}$ falls a little, while a closed box raises $T_a$. Measure before you rely on the last watt. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: How many fins on a 50 mm base
+
+The heat sink has a 50 mm wide base and 1.5 mm fins that stand out 33.2 mm. In still air a gap of 4 to 7 mm between fins works best. You want the fin counts inside that range, with a short piece of code, and then the best of them from the calculator.
+
+```text
+   ◄─────── base width, 50 mm ────────►
+   ┃    ┃    ┃    ┃    ┃    ┃    ┃    ┃      ▲
+   ┃    ┃    ┃    ┃    ┃    ┃    ┃    ┃      │ fins stand out 33.2 mm
+   ┃    ┃    ┃    ┃    ┃    ┃    ┃    ┃      ▼
+   ┗━━━━┻━━━━┻━━━━┻━━━━┻━━━━┻━━━━┻━━━━┛
+    ◄──► gap g             fin t = 1.5 mm
+```
+
+**Given:**
+- Gap: $g = \dfrac{w - n\,t}{n - 1}$, with $w = 50$ mm and $t = 1.5$ mm
+- Air flows 50 mm along each fin
+- From `thermal_resistance_plate_fin` at 33.2 mm: $R_{sa}$ = 4.93 °C/W for 7 fins, 4.60 for 8 and 5.14 for 9
+
+**Find:** the fin counts that give a gap between 4 and 7 mm, and the best of them.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Gaps.**
+
+   $$g_7 = \frac{50 - 10.5}{6} = 6.58 \text{ mm}, \qquad g_8 = \frac{50 - 12}{7} = 5.43 \text{ mm}, \qquad g_9 = \frac{50 - 13.5}{8} = 4.56 \text{ mm}$$ ✅
+
+   With 6 fins the gap is 8.2 mm, and with 10 fins it is 3.89 mm, both outside the range.
+
+2. **The code.**
+
+   ```python
+   w, t = 50.0, 1.5
+   ok = [n for n in range(2, 40) if 4.0 <= (w - n * t) / (n - 1) <= 7.0]
+   print(ok)   # [7, 8, 9]
+   ```
+
+   ✅
+
+3. **Choose.** The lowest of 4.93, 4.60 and 5.14 °C/W is 8 fins. ✅
+
+4. **Answer and check.** <span data-check="7" data-unit="fins" data-label="Fewest fins in the range" data-tol="0.1" /> <span data-check="9" data-unit="fins" data-label="Most fins in the range" data-tol="0.1" /> <span data-check="8" data-unit="fins" data-label="Best fin count" data-tol="0.1" /> Fin counts 7, 8 and 9 give gaps of 4 to 7 mm, and 8 fins is best, the same answer the full sweep finds. Adding the ninth fin adds area, but the air in the 4.56 mm gaps slows so much that $h$ falls from 7.15 to 5.78 W/(m²·K), and $R_{sa}$ rises. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: Heat transfer coefficient of one fin
+
+Before you trust the calculator, you work out by hand the heat transfer coefficient of one fin alone in open air, for the same 50 mm flow length.
+
+**Given:**
+- $L = 0.050$ m, $T_s = 80$ °C, $T_\infty = 25$ °C, so $\Delta T = 55$ K
+- Air at the film temperature of 325.65 K: $\nu = 1.813 \times 10^{-5}$ m²/s, $k_{air} = 0.02779$ W/(m·K), $Pr = 0.712$, $\beta = 1/325.65 = 3.071 \times 10^{-3}$ 1/K
+- $Ra_L = \dfrac{g \beta \Delta T L^3}{\nu^2} Pr$; Churchill-Chu for $Nu_L$; $h = Nu_L\,k_{air}/L$
+
+**Find:** the Rayleigh number, the Nusselt number and $h$.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Rayleigh number.**
+
+   $$Ra_L = \frac{9.81 \times 3.071 \times 10^{-3} \times 55 \times 0.050^3}{(1.813 \times 10^{-5})^2} \times 0.712 = 4.49 \times 10^5$$ ✅
+
+2. **Nusselt number.** The bracket is $(1 + (0.492/0.712)^{9/16})^{8/27} = 1.193$ and $Ra_L^{1/6} = 8.75$:
+
+   $$Nu_L = \left[0.825 + \frac{0.387 \times 8.75}{1.193}\right]^2 = (0.825 + 2.839)^2 = 13.4$$ ✅
+
+3. **Heat transfer coefficient.**
+
+   $$h = \frac{13.4 \times 0.02779}{0.050} = 7.46 \text{ W/(m}^2\text{·K)}$$ ✅
+
+4. **Answer and check.** <span data-check="449000" data-unit="" data-label="Rayleigh number" /> <span data-check="13.4" data-unit="" data-label="Nusselt number" /> <span data-check="7.46" data-unit="W/(m²·K)" data-label="Heat transfer coefficient" /> One fin alone gets 7.46 W/(m²·K), inside the 5 to 10 that still air gives. The calculator reports the same 7.46 for 6 or 7 fins, where the gaps are wide enough not to limit the flow, and less for 8 fins and more. $Ra_L$ is far below $10^9$, so the flow is laminar. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: Can the heat sink be printed in plastic?
+
+A team wants to print the heat sink in PLA instead of machining it from aluminum. You compare the fin efficiency of one fin in both materials, with the same formula the calculator uses.
+
+```text
+   base (hot) ┃━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┃ tip (cooler)
+              ◄────────── L = 30 mm ─────────►
+              fin t = 1.5 mm, air on both sides
+```
+
+**Given:**
+- $h = 6$ W/(m²·K), $t = 1.5$ mm, $L = 30$ mm
+- $m = \sqrt{2h/(k\,t)}$, $\eta = \tanh(mL)/(mL)$
+- Aluminum 6061: $k = 167$ W/(m·K); PLA: $k = 0.13$ W/(m·K)
+
+**Find:** the fin efficiency in aluminum and in PLA, and what the team should do.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Aluminum.**
+
+   $$m = \sqrt{\frac{2 \times 6}{167 \times 0.0015}} = 6.92 \text{ 1/m}, \qquad mL = 0.208, \qquad \eta = \frac{\tanh 0.208}{0.208} = 0.986$$ ✅
+
+2. **PLA.**
+
+   $$m = \sqrt{\frac{2 \times 6}{0.13 \times 0.0015}} = 248 \text{ 1/m}, \qquad mL = 7.44, \qquad \eta = \frac{\tanh 7.44}{7.44} = 0.134$$ ✅
+
+3. **Meaning.** In PLA only the first few millimetres of each fin near the base are warm; the rest is at about the air temperature and gives almost no heat. ✅
+
+4. **Answer and check.** <span data-check="0.986" data-unit="" data-label="Fin efficiency, aluminum" data-tol="0.005" /> <span data-check="0.134" data-unit="" data-label="Fin efficiency, PLA" data-tol="0.005" /> An aluminum fin works at 98.6 % of its ideal; a PLA fin at 13.4 %. A PLA heat sink would be about seven times worse in its fins and could not meet the target. Print the model to check fit and size, then machine or cast the real part in aluminum. ✅
+
+</Steps>
+
+</details>
+
 ## What You Have Learned
 
 <InArticleAd />
