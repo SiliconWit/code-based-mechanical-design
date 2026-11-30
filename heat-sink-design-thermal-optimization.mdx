@@ -299,11 +299,12 @@ def thermal_resistance_plate_fin(
         h_channel = Nu_S * air.k / fin_spacing
         h_avg = min(h_avg, h_channel)
 
-    # Total fin surface area (both sides of each fin + base between fins)
+    # Total surface area: both sides of each fin, plus the base between fins.
+    # The outer fins stand at the edges of the base, so the only base top the
+    # air can reach is the floor of the channels; the base under a fin is covered.
     fin_area = n_fins * 2 * fin_length * fin_height  # both sides
-    base_area = base_width * base_depth  # top of base plate
     channel_area = (n_fins - 1) * fin_spacing * base_depth  # base between fins
-    total_area = fin_area + base_area + channel_area
+    total_area = fin_area + channel_area
 
     # Fin efficiency (for thin aluminum fins, efficiency is high)
     # eta_fin = tanh(m*L) / (m*L), where m = sqrt(2*h/(k_fin*t))
@@ -316,7 +317,7 @@ def thermal_resistance_plate_fin(
         eta_fin = 1.0
 
     # Effective area (accounting for fin efficiency)
-    effective_area = eta_fin * fin_area + base_area + channel_area
+    effective_area = eta_fin * fin_area + channel_area
 
     # Thermal resistance
     R_sa = 1.0 / (h_avg * effective_area)
@@ -620,7 +621,7 @@ No formula gives the best heat sink directly, so we try many. A sweep runs the c
 
 ### Sweep Implementation
 
-The sweep prints a range from 3.28 °C/W (8 fins of 50 mm) to more than 70,000 °C/W. The huge values belong to 30 fins with gaps of 0.2 mm: the model says that no air passes. It is not a real temperature.
+The sweep prints a range from 3.49 °C/W (8 fins of 50 mm) to more than 70,000 °C/W. The huge values belong to 30 fins with gaps of 0.2 mm: the model says that no air passes. It is not a real temperature.
 
 ```python
 """
@@ -875,14 +876,14 @@ Optimal heat sink configuration:
   Fins:         8
   Fin height:   33.2 mm
   Fin spacing:  5.4 mm
-  R_sa:         4.60 °C/W
-  Surface area: 309.3 cm²
+  R_sa:         5.01 °C/W
+  Surface area: 284.3 cm²
   Meets target: YES
 ```
 
-The result is 8 fins, far fewer than the 22 allowed. The air set the limit: with 9 fins the gap falls to 4.6 mm and $R_{sa}$ rises to 5.1 °C/W.
+The result is 8 fins, far fewer than the 22 allowed. The air set the limit: with 9 fins the gap falls to 4.6 mm and $R_{sa}$ rises to 5.6 °C/W.
 
-One caution. The calculator assumed a surface 55 °C above the air (80 °C in 25 °C air). This heat sink, with 5 W in air at 40 °C, runs only about 30 °C above the air. A smaller difference drives the air less, so the real $R_{sa}$ is higher: solving again with the real temperatures gives about 6.3 °C/W, still well inside the 12.2 °C/W target.
+One caution. The calculator assumed a surface 55 °C above the air (80 °C in 25 °C air). This heat sink, with 5 W in air at 40 °C, runs only about 33 °C above the air. A smaller difference drives the air less, so the real $R_{sa}$ is higher: solving again with the real temperatures gives about 6.7 °C/W, still well inside the 12.2 °C/W target.
 
 ## Design Constraints
 
@@ -1125,14 +1126,14 @@ Operating Conditions:
 Thermal Resistance Chain:
   R_jc (junction→case):  1.50 °C/W  (datasheet)
   R_cs (case→sink):      0.30 °C/W  (thermal paste)
-  R_sa (sink→ambient):   4.60 °C/W  (designed)
+  R_sa (sink→ambient):   5.01 °C/W  (designed)
   ─────────────────────────────────
-  R_total:               6.40 °C/W
+  R_total:               6.81 °C/W
 
 Temperature Results:
-  T_junction:  72.0 °C  (max allowed: 125 °C)
-  T_case:      64.5 °C
-  T_heatsink:  63.0 °C
+  T_junction:  74.1 °C  (max allowed: 125 °C)
+  T_case:      66.6 °C
+  T_heatsink:  65.1 °C
   T_ambient:   40.0 °C
 
 Heat Sink Design:
@@ -1140,25 +1141,25 @@ Heat Sink Design:
   Fins:          8
   Fin height:    33.2 mm
   Fin spacing:   5.4 mm
-  Surface area:  309.3 cm²
+  Surface area:  284.3 cm²
   Base:          50 × 50 × 3 mm
   Material:      Aluminum 6061-T6 (k = 167 W/m·K)
 
 Margins:
-  Temperature margin:    53.0 °C
-  Margin percentage:     62%
+  Temperature margin:    50.9 °C
+  Margin percentage:     60%
 
   ✓ DESIGN PASSES: T_junction within safe limit
 ============================================================
 ```
 
-The 72 °C uses the $R_{sa}$ computed for an 80 °C surface. With the 6.3 °C/W found above for the real temperatures, the junction is near 80 °C. The design still passes with a wide margin, and this is why the margin is there.
+The 74.1 °C uses the $R_{sa}$ computed for an 80 °C surface. With the 6.7 °C/W found above for the real temperatures, the junction is near 82 °C. The design still passes with a wide margin, and this is why the margin is there.
 
 ## Comparing All Three Geometries
 
 <InArticleAd />
 
-The function below puts the three fin types on the same 50 mm base with 30 mm fins. Only the straight-fin number comes from the full model. The pin-fin number uses a formula for one cylinder alone in open air, and the radial number borrows $h$ from the straight fins. The run prints 6.1 °C/W for straight fins, 2.8 for pins and 7.6 for radial fins. This is not proof that pins are twice as good: 64 pins standing 3 mm apart block each other's air, as close fins do, and the formula ignores it.
+The function below puts the three fin types on the same 50 mm base with 30 mm fins. Only the straight-fin number comes from the full model. The pin-fin number uses a formula for one cylinder alone in open air, and the radial number borrows $h$ from the straight fins. The run prints 6.68 °C/W for straight fins, 2.84 for pins and 7.82 for radial fins. This is not proof that pins are twice as good: 64 pins standing 3 mm apart block each other's air, as close fins do, and the formula ignores it.
 
 ```python
 """
@@ -1211,7 +1212,7 @@ def compare_geometries(Q: float = 5.0, T_amb: float = 40.0):
     h_pin = Nu_D * air.k / pin_d
 
     pin_area = n_pins * math.pi * pin_d * fin_height
-    base_area = base_size * base_size
+    base_area = base_size * base_size - n_pins * math.pi * pin_d**2 / 4  # base not under a pin
     R_sa_pin = 1.0 / (h_pin * (pin_area + base_area))
 
     # 3. Radial fins: approximate as vertical plates
@@ -1221,7 +1222,7 @@ def compare_geometries(Q: float = 5.0, T_amb: float = 40.0):
     radial_fin_len = outer_r - inner_r
     # Each radial fin has two faces
     radial_area = n_radial * 2 * radial_fin_len * fin_height
-    base_area_radial = math.pi * (base_size / 2)**2
+    base_area_radial = math.pi * (base_size / 2)**2 - n_radial * fin_t * radial_fin_len  # base not under a fin
     # Use same h as straight fins (vertical plate approximation)
     h_radial = straight["h_avg"]
     R_sa_radial = 1.0 / (h_radial * (radial_area + base_area_radial))
@@ -1425,10 +1426,10 @@ A MOSFET in a TO-220 package switches a 24 V conveyor motor. It turns 8 W into h
 
 ### Problem 2: How much power the finished heat sink can take
 
-The lesson's optimized heat sink, solved again at its real temperatures, gives $R_{sa} \approx 6.3$ °C/W. The regulator it cools may later carry a higher load, and you want to know the limit.
+The lesson's optimized heat sink, solved again at its real temperatures, gives $R_{sa} \approx 6.7$ °C/W. The regulator it cools may later carry a higher load, and you want to know the limit.
 
 **Given:**
-- $R_{jc} = 1.5$ °C/W, $R_{cs} = 0.3$ °C/W, $R_{sa} = 6.3$ °C/W
+- $R_{jc} = 1.5$ °C/W, $R_{cs} = 0.3$ °C/W, $R_{sa} = 6.7$ °C/W
 - $T_a = 40$ °C, $T_{j,max} = 125$ °C
 - Present load: $Q = 5$ W
 
@@ -1441,17 +1442,17 @@ The lesson's optimized heat sink, solved again at its real temperatures, gives $
 
 1. **Total resistance.**
 
-   $$R_{total} = 1.5 + 0.3 + 6.3 = 8.1 \text{ °C/W}$$ ✅
+   $$R_{total} = 1.5 + 0.3 + 6.7 = 8.5 \text{ °C/W}$$ ✅
 
 2. **Junction temperature at 5 W.**
 
-   $$T_j = 40 + 5 \times 8.1 = 80.5 \text{ °C}$$ ✅
+   $$T_j = 40 + 5 \times 8.5 = 82.5 \text{ °C}$$ ✅
 
 3. **Largest power.**
 
-   $$Q_{max} = \frac{125 - 40}{8.1} = 10.5 \text{ W}$$ ✅
+   $$Q_{max} = \frac{125 - 40}{8.5} = 10.0 \text{ W}$$ ✅
 
-4. **Answer and check.** <span data-check="80.5" data-unit="°C" data-label="Junction temperature at 5 W" /> <span data-check="10.5" data-unit="W" data-label="Largest power" /> At 5 W the junction runs at 80.5 °C, near the "about 80 °C" the lesson finds. The limit is 10.5 W, but treat it as an upper bound: at a higher power the sink runs hotter, the air moves faster, and $R_{sa}$ falls a little, while a closed box raises $T_a$. Measure before you rely on the last watt. ✅
+4. **Answer and check.** <span data-check="82.5" data-unit="°C" data-label="Junction temperature at 5 W" /> <span data-check="10.0" data-unit="W" data-label="Largest power" /> At 5 W the junction runs at 82.5 °C, near the "about 82 °C" the lesson finds. The limit is 10.0 W, but treat it as an upper bound: at a higher power the sink runs hotter, the air moves faster, and $R_{sa}$ falls a little, while a closed box raises $T_a$. Measure before you rely on the last watt. ✅
 
 </Steps>
 
@@ -1473,7 +1474,7 @@ The heat sink has a 50 mm wide base and 1.5 mm fins that stand out 33.2 mm. In s
 **Given:**
 - Gap: $g = \dfrac{w - n\,t}{n - 1}$, with $w = 50$ mm and $t = 1.5$ mm
 - Air flows 50 mm along each fin
-- From `thermal_resistance_plate_fin` at 33.2 mm: $R_{sa}$ = 4.93 °C/W for 7 fins, 4.60 for 8 and 5.14 for 9
+- From `thermal_resistance_plate_fin` at 33.2 mm: $R_{sa}$ = 5.43 °C/W for 7 fins, 5.01 for 8 and 5.55 for 9
 
 **Find:** the fin counts that give a gap between 4 and 7 mm, and the best of them.
 
@@ -1498,7 +1499,7 @@ The heat sink has a 50 mm wide base and 1.5 mm fins that stand out 33.2 mm. In s
 
    ✅
 
-3. **Choose.** The lowest of 4.93, 4.60 and 5.14 °C/W is 8 fins. ✅
+3. **Choose.** The lowest of 5.43, 5.01 and 5.55 °C/W is 8 fins. ✅
 
 4. **Answer and check.** <span data-check="7" data-unit="fins" data-label="Fewest fins in the range" data-tol="0.1" /> <span data-check="9" data-unit="fins" data-label="Most fins in the range" data-tol="0.1" /> <span data-check="8" data-unit="fins" data-label="Best fin count" data-tol="0.1" /> Fin counts 7, 8 and 9 give gaps of 4 to 7 mm, and 8 fins is best, the same answer the full sweep finds. Adding the ninth fin adds area, but the air in the 4.56 mm gaps slows so much that $h$ falls from 7.15 to 5.78 W/(m²·K), and $R_{sa}$ rises. ✅
 
