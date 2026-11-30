@@ -1160,6 +1160,195 @@ mesh.export("graded_gyroid_cylinder.stl")
 print("Exported: graded_gyroid_cylinder.stl")
 ```
 
+## Engineering problems
+
+<InArticleAd />
+
+
+### Problem 1: Lattice core for a robot gripper finger
+
+A pick-and-place robot moves its arm faster when the gripper is light. You fill a 40 mm cube in a printed nylon finger with a BCC lattice instead of solid material.
+
+```text
+   one BCC cell, front view (the outline is not a strut)
+   ┌─────────────┐
+   │╲           ╱│
+   │  ╲       ╱  │
+   │    ╲   ╱    │    L = 6 mm
+   │      ●      │    8 struts, d = 1.0 mm,
+   │    ╱   ╲    │    corner to centre
+   │  ╱       ╲  │
+   │╱           ╲│
+   └─────────────┘
+```
+
+**Given:**
+- Cell size $L = 6$ mm, strut diameter $d = 1.0$ mm
+- $\bar{\rho}_{BCC} \approx \sqrt{3}\pi d^2 / L^2$
+- Block 40 mm by 40 mm by 40 mm; nylon PA12 density 1.24 g/cm³
+- A bending-dominated lattice keeps about $\bar{\rho}^2$ of the solid stiffness
+
+**Find:** the relative density, the mass of the lattice block, the mass of a solid block, and the share of stiffness kept.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Relative density.**
+
+   $$\bar{\rho} = \frac{\sqrt{3}\pi \times 1.0^2}{6^2} = \frac{5.441}{36} = 0.151$$ ✅
+
+2. **Mass of the lattice.** The block is $64000$ mm³ $= 64.0$ cm³:
+
+   $$m = 0.151 \times 64.0 \times 1.24 = 12.0 \text{ g}$$ ✅
+
+3. **Mass of a solid block.**
+
+   $$m_{solid} = 64.0 \times 1.24 = 79.4 \text{ g}$$ ✅
+
+4. **Stiffness kept.**
+
+   $$\bar{\rho}^2 = 0.151^2 = 0.023 = 2.3\ \%$$ ✅
+
+5. **Answer and check.** <span data-check="15.1" data-unit="%" data-label="Relative density" /> <span data-check="12.0" data-unit="g" data-label="Mass of the lattice" /> <span data-check="79.4" data-unit="g" data-label="Mass of the solid block" /> <span data-check="2.3" data-unit="%" data-label="Stiffness kept" data-tol="0.2" /> The lattice weighs 12.0 g against 79.4 g, but it keeps only about 2.3 % of the stiffness. With $d/L = 1/6$ the struts are thick, so the formula counts the overlap at the centre twice and reads a little high. A finger that must not bend needs solid skins outside the lattice. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Strut diameter for a target density
+
+A cooling duct holder for a sensor needs a BCC lattice at 10 % relative density in 8 mm cells, printed on an FDM printer with a 0.4 mm nozzle.
+
+**Given:**
+- $\bar{\rho} = 0.10$, $L = 8$ mm
+- $\bar{\rho}_{BCC} \approx \sqrt{3}\pi d^2 / L^2$
+- FDM: smallest strut $2.5 \times$ nozzle $= 1.0$ mm; a strut longer than 10 diameters warps and breaks easily
+- A BCC strut runs from a corner to the centre: length $\sqrt{3} L / 2$
+
+**Find:** the strut diameter, the strut length, and its length-to-diameter ratio; say whether the printer can make it.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Strut diameter.** Solve the density formula for $d$:
+
+   $$d = L\sqrt{\frac{\bar{\rho}}{\sqrt{3}\pi}} = 8 \times \sqrt{\frac{0.10}{5.441}} = 1.08 \text{ mm}$$ ✅
+
+2. **Strut length.**
+
+   $$l = \frac{\sqrt{3}}{2} \times 8 = 6.93 \text{ mm}$$ ✅
+
+3. **Slenderness.**
+
+   $$\frac{l}{d} = \frac{6.93}{1.08} = 6.4$$ ✅
+
+4. **Answer and check.** <span data-check="1.08" data-unit="mm" data-label="Strut diameter" /> <span data-check="6.93" data-unit="mm" data-label="Strut length" /> <span data-check="6.4" data-unit="" data-label="Length to diameter" /> The strut is 1.08 mm, just above the 1.0 mm FDM limit, and its ratio of 6.4 is well under 10. It can be printed, but with little margin: a 0.6 mm nozzle (1.5 mm minimum) could not make it. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Threshold for a gyroid at 30 percent
+
+A vibration mount for a small pump uses a solid gyroid lattice. The test sample that damped best was 30 % dense, so you need the threshold $t$ that gives 30 %. The lesson's table gives 34 % at $t = 0.5$ and 17 % at $t = 1.0$.
+
+**Given:**
+- $f = \sin X \cos Y + \sin Y \cos Z + \sin Z \cos X$, with $X = 2\pi x / L$, and so on
+- A point is solid when $f > t$; the cell size does not change the density
+- Target $\bar{\rho} = 0.30$
+
+**Find:** a first value of $t$ from the table by straight-line interpolation, and a short NumPy program that finds $t$ from the function itself.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Interpolate in the table.** 30 % lies $4/17$ of the way from 34 % to 17 %:
+
+   $$t \approx 0.5 + \frac{34 - 30}{34 - 17} \times 0.5 = 0.618$$ ✅
+
+2. **Solve on a grid.** Sample one cell, then halve the interval until the solid share is 30 %:
+
+   ```python
+   import numpy as np
+   n = 160
+   a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+   X, Y, Z = np.meshgrid(a, a, a, indexing="ij")
+   f = np.sin(X)*np.cos(Y) + np.sin(Y)*np.cos(Z) + np.sin(Z)*np.cos(X)
+   lo, hi = 0.0, 1.5
+   for _ in range(40):
+       t = (lo + hi) / 2
+       if (f > t).mean() > 0.30:
+           lo = t
+       else:
+           hi = t
+   print(round(t, 3))   # 0.616
+   ```
+
+   ✅
+
+3. **Answer and check.** <span data-check="0.618" data-unit="" data-label="Threshold from the table" data-tol="0.005" /> <span data-check="0.616" data-unit="" data-label="Threshold from the function" data-tol="0.005" /> The table gives 0.618 and the function gives 0.616: here the straight line is very close, because density falls almost evenly with $t$ in this range. Check: at $t = 0.616$ the program counts 30.0 % of the points as solid. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: Can the graded lattice be printed?
+
+The lesson's graded BCC lattice runs from 0.4 mm struts at the bottom to 1.2 mm at the top, in 8 mm cells. A customer wants it as an energy-absorbing pad under a sensor box, and you must choose the process.
+
+```text
+          ● centre of the cell
+         ╱
+        ╱     strut, 6.93 mm long,
+       ╱      leans 54.7° from vertical
+      ╱
+     ● corner
+```
+
+**Given:**
+- Strut length $\sqrt{3} L/2 = 6.93$ mm; struts lean $\arccos(1/\sqrt{3})$ from vertical
+- FDM: struts at least 1.0 mm, overhang at most 45°; SLS in PA12: struts at least 0.5 to 0.8 mm, no supports needed
+- Struts must be no longer than 10 diameters
+
+**Find:** the length-to-diameter ratio of the thinnest strut, the lean of the struts, and the smallest strut diameter that passes the slenderness rule; then choose the process and give the new lowest density.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Thinnest strut.**
+
+   $$\frac{l}{d} = \frac{6.93}{0.4} = 17.3$$ ✅
+
+   This fails the rule of 10, and 0.4 mm is below the FDM minimum and the PA12 minimum. Only SLA resin and metal powder reach it.
+
+2. **Lean of the struts.**
+
+   $$\theta = \arccos\frac{1}{\sqrt{3}} = 54.7°$$ ✅
+
+   More than the 45° that FDM allows, so FDM would need supports inside the lattice, which cannot be removed.
+
+3. **Smallest strut for the rule.**
+
+   $$d_{min} = \frac{6.93}{10} = 0.69 \text{ mm} \approx 0.7 \text{ mm}$$ ✅
+
+4. **New lowest density** with 0.7 mm struts:
+
+   $$\bar{\rho} = \frac{5.441 \times 0.7^2}{8^2} = 0.042 = 4.2\ \%$$ ✅
+
+5. **Answer and check.** <span data-check="17.3" data-unit="" data-label="Length to diameter, thinnest strut" /> <span data-check="54.7" data-unit="deg" data-label="Lean of the struts" data-tol="0.2" /> <span data-check="0.69" data-unit="mm" data-label="Smallest strut diameter" /> <span data-check="4.2" data-unit="%" data-label="New lowest density" data-tol="0.1" /> Print it by SLS in PA12, with `d_min = 0.7`. The powder holds the leaning struts, and 0.7 mm sits inside the 0.5 to 0.8 mm PA12 range. The softest layer is then 4.2 % dense, not 1.4 %, so the pad is stiffer at the bottom than first planned; print a 2 by 2 by 2 cell test piece and crush it before you order the part. ✅
+
+</Steps>
+
+</details>
+
 ## Summary and Key Takeaways
 
 <InArticleAd />
