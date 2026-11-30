@@ -380,14 +380,26 @@ def parse_kicad_pcb(filepath: str) -> BoardData:
         if thick:
             board_thickness = float(thick[1])
 
-    return BoardData(
+    return flip_y(BoardData(
         outline_points=outline,
         width=width,
         height=height,
         mounting_holes=mounting_holes,
         connectors=connectors,
         board_thickness=board_thickness
-    )
+    ))
+
+
+def flip_y(board: BoardData) -> BoardData:
+    """KiCad measures Y downward from the top edge; CadQuery measures it upward.
+    Flip every Y once, here, so the box seen from above matches the board seen from above."""
+    for p in board.outline_points:
+        p.y = board.height - p.y
+    for mh in board.mounting_holes:
+        mh.position.y = board.height - mh.position.y
+    for c in board.connectors:
+        c.position.y = board.height - c.position.y
+    return board
 
 # --- Raspberry Pi 4 hardcoded data (for use without a .kicad_pcb file) ---
 
@@ -397,7 +409,7 @@ def raspberry_pi_4_data() -> BoardData:
     Dimensions from official mechanical drawing.
     Board: 85mm x 56mm, 1.4mm thick, 2.7mm mounting holes (for M2.5 screws)
     """
-    return BoardData(
+    return flip_y(BoardData(
         outline_points=[
             Point2D(0, 0), Point2D(85, 0),
             Point2D(85, 56), Point2D(0, 56)
@@ -437,7 +449,7 @@ def raspberry_pi_4_data() -> BoardData:
                       51.0, 8.5, 2.54, "GPIO"),
         ],
         board_thickness=1.4
-    )
+    ))
 ```
 
   </TabItem>
@@ -556,7 +568,7 @@ Each tab adds one feature to the shell:
 - **Port cutouts**: one opening for each connector on a board edge.
 - **Ventilation** and **snap-fit**: slots or hexagonal holes, and the hook.
 
-Check three things in a 3D viewer after the export. First, each opening must be in the wall its connector faces. Second, the port cutouts start at the underside of the board, not at its top face, so each opening ends one board thickness too low: the USB-C opening covers heights 4.7 to 8.5 mm, and the connector sits from 6.6 to 9.8 mm. Add the board thickness to the connector heights before you print. Third, KiCad measures Y downward from the top edge of the board and CadQuery measures it upward. The code uses the Y values as they are, so the box comes out as the mirror image of the board seen from above: on the Raspberry Pi the USB-C and HDMI openings are in the wall where the GPIO header should be. Flip every Y once after reading the data, `y = board.height - y`, for the outline, the holes and the connectors.
+Check three things in a 3D viewer after the export. First, each opening must be in the wall its connector faces. Second, each port opening starts at the top face of the board, where the connector sits, not at its underside: on the 1.6 mm board the USB-C opening covers heights 6.3 to 10.1 mm around a connector at 6.6 to 9.8 mm. Starting at the underside would end the opening one board thickness too low. Third, the box must not be a mirror image of the board. KiCad measures Y downward from the top edge of the board and CadQuery measures it upward, so `flip_y` turns every Y once, as soon as the data is read: the box seen from above then has the same layout as the board seen from above, with the USB-C and HDMI openings in their own wall and not where the GPIO header is.
 
 <Tabs>
   <TabItem label="Shell Body">
@@ -768,7 +780,7 @@ def add_port_cutouts(shell: cq.Workplane, board: BoardData,
 
     The cutout is positioned:
     - Horizontally: centered on the connector's X/Y position on the board
-    - Vertically: from the PCB bottom surface to connector height + tolerance
+    - Vertically: from the top face of the board to connector height + tolerance
     - Depth: through the enclosure wall + extra for clean cut
 
     Connector rotation determines which wall gets the cutout:
@@ -793,7 +805,8 @@ def add_port_cutouts(shell: cq.Workplane, board: BoardData,
         cut_h = conn.height + 2 * tol
 
         # Z position: bottom of connector to top, relative to enclosure floor
-        cut_z_bottom = pcb_z - tol  # slightly below PCB surface
+        # a connector sits on the top face of the board, one board thickness above its underside
+        cut_z_bottom = pcb_z + board.board_thickness - tol
         cut_z_center = cut_z_bottom + cut_h / 2
 
         cx = origin_x + conn.position.x
@@ -804,7 +817,7 @@ def add_port_cutouts(shell: cq.Workplane, board: BoardData,
         wall_cut_depth = params.wall_thickness + 2  # extra for clean boolean
 
         if conn.position.y >= board.height - 1:
-            # Connector on bottom edge → cut in +Y wall
+            # Connector on the +Y edge (after the flip) → cut in +Y wall
             cutout = (
                 cq.Workplane("XZ")
                 .workplane(offset=int_d / 2 + params.wall_thickness / 2)
@@ -813,7 +826,7 @@ def add_port_cutouts(shell: cq.Workplane, board: BoardData,
                 .extrude(wall_cut_depth, both=True)
             )
         elif conn.position.y <= 1:
-            # Connector on top edge → cut in -Y wall
+            # Connector on the -Y edge → cut in -Y wall
             cutout = (
                 cq.Workplane("XZ")
                 .workplane(offset=-int_d / 2 - params.wall_thickness / 2)
@@ -1591,7 +1604,7 @@ KiCad measures Y downward from the top edge of the board, and CadQuery measures 
 - A mounting hole at KiCad $(4, 4)$; a USB-C socket on the board edge at KiCad $(20, 70)$, 9.0 mm wide and 3.2 mm high
 - The PCB underside is at $z = 2.0 + 3.0 = 5.0$ mm; `connector_tolerance = 0.3`
 
-**Find:** the box coordinates of the standoff, the box X of the USB-C opening and the wall it is in, the bottom and top heights of a correct opening, and the code change that puts the opening on top of the board.
+**Find:** the box coordinates of the standoff, the box X of the USB-C opening and the wall it is in, the bottom and top heights of a correct opening, and the line of the lesson's code that puts the opening on top of the board.
 
 <details>
 <summary>**Solution**</summary>
@@ -1616,16 +1629,15 @@ KiCad measures Y downward from the top edge of the board, and CadQuery measures 
 
    $$z_{bottom} = 6.6 - 0.3 = 6.3 \text{ mm}, \qquad z_{top} = 6.6 + 3.2 + 0.3 = 10.1 \text{ mm}$$ ✅
 
-   The code as listed cuts from 4.7 to 8.5 mm.
+   Starting the cut at the underside of the board would give 4.7 to 8.5 mm and miss the top of the connector.
 
-5. **The code change.** In `add_port_cutouts`, start the cut at the top face of the board:
+5. **Where the code does it.** `add_port_cutouts` starts the cut at the top face of the board, with the thickness read from the file (`(general (thickness 1.6))`):
 
    ```python
-   board_t = 1.6   # board thickness from (general (thickness 1.6))
-   cut_z_bottom = pcb_z + board_t - tol
+   cut_z_bottom = pcb_z + board.board_thickness - tol
    ```
 
-   and flip Y once, right after reading the file: `p.y = board.height - p.y` for the outline, the holes and the connectors. ✅
+   and `flip_y` turns every Y once, right after the data is read, for the outline, the holes and the connectors. ✅
 
 6. **Answer and check.** <span data-check="-46.0" data-unit="mm" data-label="Standoff x" /> <span data-check="31.0" data-unit="mm" data-label="Standoff y" /> <span data-check="-30.0" data-unit="mm" data-label="USB-C opening x" /> <span data-check="6.3" data-unit="mm" data-label="Bottom of the opening" /> <span data-check="10.1" data-unit="mm" data-label="Top of the opening" /> The opening is 9.6 by 3.8 mm and now covers the socket, 6.6 to 9.8 mm, with 0.3 mm to spare above and below. Check it in the viewer: hold the real board over the model, components up, and every opening must face its connector. ✅
 
