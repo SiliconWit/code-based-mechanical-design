@@ -1372,6 +1372,250 @@ def make_shifted_gear(module, num_teeth, width, shift_x,
     return gear
 ```
 
+## Engineering problems
+
+<InArticleAd />
+
+
+Each problem can be checked with the functions in this lesson: `make_spur_gear()` for the sizes, `contact_ratio_analysis()` for the contact ratio and `lewis_bending_stress()` for the stress.
+
+### Problem 1: Pinion for a small conveyor drive
+
+A belt conveyor in a packing line is driven through a printed nylon gear pair. The pinion has 24 teeth at module 1.5 mm. Before you build it, you want the four circles and the space that one tooth takes on the pitch circle.
+
+```text
+                ┌─────┐                  ▲   tip circle, d_a
+               ╱       ╲                 │ m
+   ───────────╱─────────╲───────────     ▼   pitch circle, d
+             ╱           ╲               ▲ 1.25 m
+   ─────────┘             └─────────     ▼   root circle, d_f
+```
+
+**Given:**
+- $m = 1.5$ mm, $z = 24$, $\alpha = 20°$
+- $d = mz$, $d_b = d\cos\alpha$, $d_a = d + 2m$, $d_f = d - 2.5m$
+- The circular pitch, from one tooth to the next on the pitch circle, is $p = \pi m$
+
+**Find:** the pitch, base, tip and root diameters, and the circular pitch.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Pitch diameter.**
+
+   $$d = 1.5 \times 24 = 36.0 \text{ mm}$$ ✅
+
+2. **Base diameter**, where the involute starts:
+
+   $$d_b = 36.0 \times \cos 20° = 33.83 \text{ mm}$$ ✅
+
+3. **Tip and root diameters.**
+
+   $$d_a = 36.0 + 2 \times 1.5 = 39.0 \text{ mm}, \qquad d_f = 36.0 - 2.5 \times 1.5 = 32.25 \text{ mm}$$ ✅
+
+4. **Circular pitch.**
+
+   $$p = \pi \times 1.5 = 4.712 \text{ mm}$$ ✅
+
+5. **Answer and check.** <span data-check="36.0" data-unit="mm" data-label="Pitch diameter" /> <span data-check="33.83" data-unit="mm" data-label="Base diameter" /> <span data-check="39.0" data-unit="mm" data-label="Tip diameter" /> <span data-check="32.25" data-unit="mm" data-label="Root diameter" /> <span data-check="4.712" data-unit="mm" data-label="Circular pitch" /> Check: $24 \times 4.712 = 113.1$ mm, which is $\pi \times 36.0$, the length of the pitch circle. Here the root circle (32.25 mm) is smaller than the base circle (33.83 mm), so the lowest part of each flank is not an involute; the generator joins it to the root with a radial line. Measure the tip diameter of the solid in the viewer: it must be 39.0 mm. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Shaft spacing for a printed feeder gearbox
+
+A parts feeder uses an 18-tooth pinion and a 45-tooth gear, module 2 mm, both printed in PLA on an FDM printer. You want about 0.2 mm of play between the teeth, made by moving the shafts apart.
+
+```text
+        pinion, 18 T                 gear, 45 T
+           ( + )─────────── a ───────────( + )
+             ◄── shafts moved apart by Δa ──►
+```
+
+**Given:**
+- $m = 2$ mm, $z_1 = 18$, $z_2 = 45$, $\alpha = 20°$
+- Play from a larger centre distance: $j = 2\,\Delta a \tan\alpha$
+- Target play $j = 0.2$ mm
+
+**Find:** the standard centre distance, the increase $\Delta a$, the centre distance to put in the model, and the contact ratio at the standard distance.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Standard centre distance.**
+
+   $$a = \frac{2 \times (18 + 45)}{2} = 63.0 \text{ mm}$$ ✅
+
+2. **Increase for the play.**
+
+   $$\Delta a = \frac{j}{2\tan\alpha} = \frac{0.2}{2 \times 0.364} = 0.275 \text{ mm}$$ ✅
+
+3. **Centre distance in the model.**
+
+   $$a' = 63.0 + 0.275 = 63.27 \text{ mm}$$ ✅
+
+   In the lesson's code this is `backlash=0.275`, because that argument is $\Delta a$, not the play.
+
+4. **Contact ratio.** Tip radii 20 and 47 mm, base radii $18 \cos 20° = 16.91$ and $45 \cos 20° = 42.29$ mm:
+
+   $$\varepsilon = \frac{\sqrt{20^2 - 16.91^2} + \sqrt{47^2 - 42.29^2} - 63 \sin 20°}{\pi \times 2 \times \cos 20°} = \frac{10.67 + 20.52 - 21.55}{5.904} = 1.63$$ ✅
+
+5. **Answer and check.** <span data-check="63.0" data-unit="mm" data-label="Standard centre distance" /> <span data-check="0.275" data-unit="mm" data-label="Increase of the centre distance" /> <span data-check="63.27" data-unit="mm" data-label="Centre distance in the model" /> <span data-check="1.63" data-unit="" data-label="Contact ratio" /> Put the shafts 63.27 mm apart. The contact ratio of 1.63 is well above 1.2; moving the shafts apart lowers it a little, but 0.275 mm is small against a 2 mm module. Run `contact_ratio_analysis(2.0, 18, 45)` to see 1.633. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: A stronger motor on the two-stage train
+
+A customer wants to fit a larger motor to the lesson's two-stage train (18:54, then 20:60, module 2, face width 10 mm). The gears are printed in PLA, allowed 25 MPa, and a safety factor of 1.5 is required.
+
+```text
+ motor ── 18 T ─► 54 T ═ 20 T ─► 60 T ── output
+           T        3T     3T       9T
+                           ▲
+                    highest stress here
+```
+
+**Given:**
+- The stage 2 pinion: $z = 20$, $Y = 0.320$, $m = 2$ mm, $b = 10$ mm, carries $3T$
+- PLA: $\sigma_{allow} = 25$ MPa, safety factor 1.5
+- The new motor gives $T = 2$ N·m
+
+**Find:** the largest input torque the PLA train can take, the stress in the stage 2 pinion with the new motor, and the face width that pinion would need in PLA.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Stress for each N·m of input.** The pinion carries $3 \times 1000 = 3000$ N·mm on a 40 mm pitch diameter:
+
+   $$F_t = \frac{2 \times 3000}{40} = 150 \text{ N}, \qquad \sigma = \frac{150}{10 \times 2 \times 0.320} = 23.4 \text{ MPa}$$ ✅
+
+2. **Largest input torque.** The stress may reach $25/1.5 = 16.7$ MPa:
+
+   $$T_{max} = \frac{16.7}{23.4} = 0.711 \text{ N·m}$$ ✅
+
+3. **Stress with the new motor.** The stress grows with the torque:
+
+   $$\sigma = 2 \times 23.4 = 46.9 \text{ MPa}$$ ✅
+
+   That is above 25 MPa even with no safety factor, and acetal (60 MPa) gives only $60/46.9 = 1.28$.
+
+4. **Face width in PLA.** The stress falls as the width grows:
+
+   $$b = 10 \times \frac{46.9}{16.7} = 28.1 \text{ mm}$$ ✅
+
+5. **Answer and check.** <span data-check="0.711" data-unit="N·m" data-label="Largest input torque" /> <span data-check="46.9" data-unit="MPa" data-label="Stress with the new motor" /> <span data-check="28.1" data-unit="mm" data-label="Face width needed in PLA" /> The PLA train takes 0.71 N·m at most. With 2 N·m, the stage 2 pinion reaches 46.9 MPa. A 28 mm face would work only if the shafts stay parallel over the whole width; a larger module (2.5 or 3) or a steel or nylon pinion is the better choice. Run `lewis_bending_stress(2.0, 20, 10.0, 6.0)` to see 46.9 MPa. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: Profile shift on a small pinion
+
+A compact pump drive needs a 14-tooth pinion with a 42-tooth gear, module 2 mm. Fourteen teeth would be undercut, so the pinion gets a profile shift $x = +0.3$, and the gear is not shifted.
+
+**Given:**
+- $m = 2$ mm, $z_1 = 14$, $z_2 = 42$, $x_1 = 0.3$, $x_2 = 0$, $\alpha = 20°$
+- $d_a = m(z + 2 + 2x)$, $d_f = m(z - 2.5 + 2x)$
+- $a_{shifted} \approx m(z_1 + z_2)/2 + m(x_1 + x_2)$
+- Undercut limit: $z_{min} = 2/\sin^2\alpha$
+
+**Find:** the undercut limit, the tip and root diameters of the shifted pinion, and the approximate centre distance.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Undercut limit.**
+
+   $$z_{min} = \frac{2}{\sin^2 20°} = \frac{2}{0.117} = 17.1$$ ✅
+
+   So 14 teeth are undercut without a shift.
+
+2. **Tip diameter.**
+
+   $$d_a = 2 \times (14 + 2 + 0.6) = 33.2 \text{ mm}$$ ✅
+
+3. **Root diameter.**
+
+   $$d_f = 2 \times (14 - 2.5 + 0.6) = 24.2 \text{ mm}$$ ✅
+
+4. **Centre distance.**
+
+   $$a \approx \frac{2 \times 56}{2} + 2 \times 0.3 = 56.0 + 0.6 = 56.6 \text{ mm}$$ ✅
+
+5. **Answer and check.** <span data-check="17.1" data-unit="teeth" data-label="Undercut limit" /> <span data-check="33.2" data-unit="mm" data-label="Tip diameter" /> <span data-check="24.2" data-unit="mm" data-label="Root diameter" /> <span data-check="56.6" data-unit="mm" data-label="Centre distance" /> Both diameters grow by $2xm = 1.2$ mm against the standard 32.0 and 23.0 mm. `make_shifted_gear(2.0, 14, 10, 0.3)` prints the same two diameters. The exact centre distance is a little below 56.6 mm, so treat 56.6 mm as a first value and check the mesh in the model. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: Mesh frequencies for a vibration sensor
+
+You fit an accelerometer to the housing of the two-stage train to watch for tooth wear. A worn or chipped tooth shows up at the gear-mesh frequency, the number of teeth times the shaft speed in revolutions per second, and at its multiples.
+
+```text
+  accelerometer
+     ┌──┐
+  ┌──┴──┴──────────────────────────────┐
+  │  18 T ► 54 T      20 T ► 60 T      │   housing
+  └────────────────────────────────────┘
+   1000 rpm      333.3 rpm         111.1 rpm
+```
+
+**Given:**
+- Input shaft 1000 rpm, train 18:54 then 20:60
+- Mesh frequency: $f = z \times n / 60$, with $n$ in rpm of the shaft that gear sits on
+- You want to see the third multiple of the highest mesh frequency, and the sample rate must be at least twice the highest frequency you want to see
+
+**Find:** the mesh frequency of each stage, the lowest sample rate, and a short Python function for the mesh frequency.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Stage 1.** The 18-tooth pinion turns at 1000 rpm:
+
+   $$f_1 = \frac{18 \times 1000}{60} = 300 \text{ Hz}$$ ✅
+
+2. **Stage 2.** The middle shaft turns at $1000/3 = 333.3$ rpm:
+
+   $$f_2 = \frac{20 \times 333.3}{60} = 111.1 \text{ Hz}$$ ✅
+
+   The 60-tooth gear gives the same value: $60 \times 111.1/60 = 111.1$ Hz.
+
+3. **Sample rate.** The third multiple of 300 Hz is 900 Hz:
+
+   $$f_s \geq 2 \times 900 = 1800 \text{ Hz}$$ ✅
+
+4. **The code.**
+
+   ```python
+   def mesh_freq(teeth, shaft_rpm):
+       return teeth * shaft_rpm / 60.0   # Hz
+
+   f1 = mesh_freq(18, 1000)          # 300.0
+   f2 = mesh_freq(20, 1000 * 18 / 54)  # 111.1
+   ```
+
+   ✅
+
+5. **Answer and check.** <span data-check="300" data-unit="Hz" data-label="Stage 1 mesh frequency" /> <span data-check="111.1" data-unit="Hz" data-label="Stage 2 mesh frequency" /> <span data-check="1800" data-unit="Hz" data-label="Lowest sample rate" /> The mesh lines are at 300 Hz and 111.1 Hz. Sample at 1800 Hz or more; in practice choose a step above it, such as 3200 Hz, which an ADXL345 offers. The two frequencies are not whole multiples of each other, so the two stages can be told apart in the spectrum. ✅
+
+</Steps>
+
+</details>
+
 ## Summary
 
 <InArticleAd />
