@@ -1566,6 +1566,82 @@ def export_final_design(
 # final_bracket = export_final_design(all_results, best_idx)
 ```
 
+## A drawing for the workshop
+
+CadQuery gives you the solid and the STEP file. A machinist or a print shop also wants a dimensioned drawing: the part seen from the front, the top and the side, with its sizes written on the sheet. CadQuery does not make that sheet.
+
+FreeCAD can. Its TechDraw module projects a solid into flat views, with the visible edges and the hidden ones, and it can be driven from Python with no window open. The script below opens the STEP file from the first bracket script, projects three views onto an A3 page at 2:1, writes the overall sizes on it, and saves a PDF. The sizes come from the solid itself, so the sheet cannot disagree with the file.
+
+```python
+# bracket_drawing.py: an A3 drawing of the bracket from its STEP file.
+# Run it with FreeCAD's command-line program:  freecadcmd bracket_drawing.py
+import FreeCAD, Part, TechDraw
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+shape = Part.read("bracket_t4_r2_f4.step")
+bb = shape.BoundBox
+K = 2   # drawing scale, 2:1
+
+# Each view: how to turn the part so that we look down on it, where the
+# middle of the view goes on the page (mm), and its title.
+# First angle: the top view goes below the front view, the left view right of it.
+R = FreeCAD.Rotation
+X, Z = FreeCAD.Vector(1, 0, 0), FreeCAD.Vector(0, 0, 1)
+views = {
+    "FRONT": (R(X, -90), (120, 195)),
+    "TOP": (R(), (120, 75)),
+    "LEFT": (R(X, -90).multiply(R(Z, 90)), (260, 195)),
+}
+
+fig = plt.figure(figsize=(420 / 25.4, 297 / 25.4))   # A3 landscape
+ax = fig.add_axes([0, 0, 1, 1])
+ax.set_xlim(0, 420); ax.set_ylim(0, 297); ax.set_aspect("equal"); ax.axis("off")
+ax.add_patch(plt.Rectangle((10, 10), 400, 277, fill=False, lw=1.2))
+
+def project(turn):
+    """Visible and hidden edges of the turned solid seen from above, as 2D point lists."""
+    part = shape.copy()
+    part.Placement = FreeCAD.Placement(FreeCAD.Vector(), turn)
+    vis, _, hid, _ = TechDraw.project(part, Z)
+    return ([[(p.x, p.y) for p in e.discretize(Distance=0.5)] for e in vis.Edges],
+            [[(p.x, p.y) for p in e.discretize(Distance=0.5)] for e in hid.Edges])
+
+for title, (turn, (cx, cy)) in views.items():
+    vis, hid = project(turn)
+    pts = [p for line in vis for p in line]
+    mx = (min(p[0] for p in pts) + max(p[0] for p in pts)) / 2
+    my = (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2
+    for lines, style in ((hid, dict(lw=0.4, ls="--", color="0.4")), (vis, dict(lw=0.9, color="k"))):
+        for line in lines:
+            ax.plot([cx + K * (x - mx) for x, y in line], [cy + K * (y - my) for x, y in line], **style)
+    low = cy - K * (my - min(p[1] for p in pts))
+    ax.text(cx, low - 12, title, ha="center", fontsize=11, weight="bold")
+
+def dim(x1, y1, x2, y2, text):
+    """A size between two page points, with arrows at both ends."""
+    ax.annotate("", (x1, y1), (x2, y2), arrowprops=dict(arrowstyle="<->", lw=0.6, color="teal"))
+    ax.text((x1 + x2) / 2, (y1 + y2) / 2 + 1.5, text, ha="center", color="teal", fontsize=9)
+
+# Sizes read from the solid itself, so the sheet always matches the file
+w, d, h = bb.XLength, bb.YLength, bb.ZLength
+top = 195 + K * h / 2 + 8                       # a line above the front and left views
+dim(120 - K * w / 2, top, 120 + K * w / 2, top, f"{w:g}")     # width
+dim(260 - K * d / 2, top, 260 + K * d / 2, top, f"{d:g}")     # depth
+left = 120 - K * w / 2 - 10                     # a line left of the front view
+ax.annotate("", (left, 195 - K * h / 2), (left, 195 + K * h / 2),
+            arrowprops=dict(arrowstyle="<->", lw=0.6, color="teal"))
+ax.text(left - 2, 195, f"{h:g}", rotation=90, va="center", ha="right", color="teal", fontsize=9)
+
+ax.text(300, 40, "L-bracket", fontsize=16, weight="bold")
+ax.text(300, 30, "Aluminium 6061-T6    Scale 2:1    mm", fontsize=10)
+fig.savefig("bracket_drawing.pdf")
+print("wrote bracket_drawing.pdf")
+```
+
+Run it next to the STEP file with `freecadcmd bracket_drawing.py` (on a Snap install the command is `freecad.cmd`). FreeCAD comes with matplotlib, which draws the page. To finish the sheet, add the hole positions, the rib sizes and the fillet radius the same way, each read from the solid: the circle edges of `shape.Edges` give the hole centres and diameters. The full drawing of this bracket is just below, with every size on it measured on the solid.
+
 ## Engineering problems
 
 <InArticleAd />
