@@ -1566,6 +1566,224 @@ def export_final_design(
 # final_bracket = export_final_design(all_results, best_idx)
 ```
 
+## Engineering problems
+
+<InArticleAd />
+
+
+Problems 1, 2 and 4 use the hand estimate from this lesson; they are the check you run before you trust a sweep. All use the fixed bracket: base 60 mm by 40 mm, web 50 mm high and 60 mm wide, aluminum 6061-T6 ($E = 68900$ MPa, yield 276 MPa, density 2700 kg/m³).
+
+### Problem 1: Thinnest web for a motor bracket
+
+A gear motor hangs on the web of the L-bracket. When the motor starts, its reaction pushes the web sideways (along Y) with 500 N, at 37.5 mm above the base. The allowed stress is 138 MPa, half the yield.
+
+```text
+                     ┌───┐
+        F = 500 N ──►│ o │   ▲
+                     │   │   │ a = 37.5 mm
+                     │   │   │
+   ┌─────────────────┘   │   ▼
+   │  base, bolted down  │
+   └─────────────────────┘
+            web: b = 60 mm wide, t thick
+```
+
+**Given:**
+- $F = 500$ N, $a = 37.5$ mm, $b = 60$ mm
+- $\sigma = \dfrac{6 F a}{b t^2}$, $\sigma_{allow} = 138$ MPa
+- Base plus web area for the mass: $60 \times 40 + 60 \times 50 = 5400$ mm² per mm of thickness
+
+**Find:** the smallest thickness from the stress, the whole-millimetre thickness you choose, its stress and safety factor against yield, and the mass of base and web.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Smallest thickness.**
+
+   $$t = \sqrt{\frac{6 F a}{b\,\sigma_{allow}}} = \sqrt{\frac{6 \times 500 \times 37.5}{60 \times 138}} = \sqrt{13.59} = 3.69 \text{ mm}$$ ✅
+
+2. **Choose.** Round up to $t = 4$ mm. ✅
+
+3. **Stress at 4 mm.**
+
+   $$\sigma = \frac{112500}{60 \times 16} = 117 \text{ MPa}, \qquad n = \frac{276}{117} = 2.36$$ ✅
+
+4. **Mass.**
+
+   $$m = 5400 \times 4 \times 0.0027 = 58.3 \text{ g}$$ ✅
+
+5. **Answer and check.** <span data-check="3.69" data-unit="mm" data-label="Smallest thickness" /> <span data-check="4" data-unit="mm" data-label="Thickness chosen" data-tol="0.1" /> <span data-check="117" data-unit="MPa" data-label="Stress at 4 mm" /> <span data-check="2.36" data-unit="" data-label="Safety factor against yield" /> <span data-check="58.3" data-unit="g" data-label="Mass of base and web" /> A 4 mm web carries 117 MPa with a safety factor of 2.36 and weighs about 58 g before holes, fillet and ribs. This matches the 117 MPa of the lesson's own estimate. In the solver, expect a higher peak at the inside corner, which the formula does not see. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Does stiffness or strength decide?
+
+The motor drives a belt, and the belt goes slack if the web moves more than 0.5 mm at the load hole. You check the deflection of the web as a cantilever, fixed at the base.
+
+**Given:**
+- $\delta = \dfrac{F a^3}{3 E I}$, with $I = \dfrac{b t^3}{12}$
+- $F = 500$ N, $a = 37.5$ mm, $b = 60$ mm, $E = 68900$ MPa
+- Largest deflection 0.5 mm; stress limit 138 MPa
+
+**Find:** the deflection at $t = 3$ mm and $t = 4$ mm, and the smallest thickness for the deflection limit.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **At 3 mm.** $I = 60 \times 27 / 12 = 135$ mm⁴:
+
+   $$\delta = \frac{500 \times 37.5^3}{3 \times 68900 \times 135} = 0.945 \text{ mm}$$ ✅
+
+   Too much, and the stress is $112500/(60 \times 9) = 208$ MPa, also too high.
+
+2. **At 4 mm.** $I = 60 \times 64 / 12 = 320$ mm⁴:
+
+   $$\delta = \frac{500 \times 37.5^3}{3 \times 68900 \times 320} = 0.399 \text{ mm}$$ ✅
+
+3. **Smallest thickness for 0.5 mm.** Put $I = bt^3/12$ into the formula and solve for $t$:
+
+   $$t = \sqrt[3]{\frac{4 F a^3}{E\,b\,\delta}} = \sqrt[3]{\frac{4 \times 500 \times 37.5^3}{68900 \times 60 \times 0.5}} = 3.71 \text{ mm}$$ ✅
+
+4. **Answer and check.** <span data-check="0.945" data-unit="mm" data-label="Deflection at 3 mm" /> <span data-check="0.399" data-unit="mm" data-label="Deflection at 4 mm" /> <span data-check="3.71" data-unit="mm" data-label="Smallest thickness for 0.5 mm" /> Stiffness asks for 3.71 mm and strength for 3.69 mm, so here both limits meet near the same size and 4 mm passes both. This is why `select_best_design`, which checks only the stress, should also be given the deflection limit: on a longer web, stiffness would decide alone. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Reading a Pareto front by hand
+
+A sweep printed these six rows (a short example set, not the output of the lesson's run). You find the Pareto front and the lightest design under 138 MPa, then write the test in code.
+
+| Design | $t$ (mm) | Ribs | $r_f$ (mm) | Mass (g) | Stress (MPa) |
+|---|---|---|---|---|---|
+| A | 2 | 0 | 1 | 32 | 290 |
+| B | 3 | 1 | 4 | 47 | 160 |
+| C | 3 | 2 | 8 | 50 | 128 |
+| D | 4 | 0 | 2 | 60 | 135 |
+| E | 4 | 2 | 6 | 66 | 92 |
+| F | 5 | 1 | 4 | 76 | 95 |
+
+**Given:**
+- $A$ dominates $B$ when $m_A < m_B$ and $\sigma_A \le \sigma_B$
+- Stress limit 138 MPa
+
+**Find:** the designs on the Pareto front, and the mass of the lightest design under the limit.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Check D.** C is lighter (50 g against 60 g) and less stressed (128 against 135 MPa), so C dominates D. ✅
+
+2. **Check F.** E is lighter (66 against 76 g) and less stressed (92 against 95 MPa), so E dominates F. ✅
+
+3. **The rest.** A, B, C and E: each lighter design is more stressed than the next, so no one beats another on both. The front is A, B, C, E. ✅
+
+4. **Apply the limit.** A (290 MPa) and B (160 MPa) fail. The lightest front design under 138 MPa is C, 50 g. ✅
+
+5. **The code.**
+
+   ```python
+   rows = {"A": (32, 290), "B": (47, 160), "C": (50, 128),
+           "D": (60, 135), "E": (66, 92), "F": (76, 95)}
+   front = [k for k, (m, s) in rows.items()
+            if not any(m2 < m and s2 <= s for m2, s2 in rows.values())]
+   best = min((rows[k][0], k) for k in front if rows[k][1] <= 138)
+   print(front, best)   # ['A', 'B', 'C', 'E'] (50, 'C')
+   ```
+
+   ✅
+
+6. **Answer and check.** <span data-check="4" data-unit="designs" data-label="Designs on the front" data-tol="0.1" /> <span data-check="50" data-unit="g" data-label="Mass of the best design" data-tol="0.1" /> Choose C: 3 mm walls, two ribs and an 8 mm fillet, 50 g at 128 MPa. It is 10 g lighter than D, the plain 4 mm bracket, and less stressed: the ribs and the large fillet do the work that extra wall would do. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: A sweep where every design passes
+
+A colleague runs the lesson's scripts and reports that all 125 brackets stay below 10 MPa, so the 2 mm wall is "good enough". The scripts apply the 500 N along Z, in the plane of the web.
+
+```text
+        load along Z           load along Y
+            │ F                F ──►┌───┐
+            ▼                       │   │
+          ┌───┐                     │   │
+          │   │  pressed            │   │  bent
+          │   │  straight down      │   │  like a diving board
+   ┌──────┘   │              ┌──────┘   │
+   └──────────┘              └──────────┘
+```
+
+**Given:**
+- $F = 500$ N, $b = 60$ mm, $a = 37.5$ mm
+- Load along Z: $\sigma \approx F/(b t)$; load along Y: $\sigma = 6Fa/(bt^2)$
+
+**Find:** the stress at $t = 4$ mm and at $t = 2$ mm for both load directions, and the ratio of the two at 2 mm.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Along Z, at 4 mm and 2 mm.**
+
+   $$\sigma = \frac{500}{60 \times 4} = 2.08 \text{ MPa}, \qquad \sigma = \frac{500}{60 \times 2} = 4.17 \text{ MPa}$$ ✅
+
+2. **Along Y, at 4 mm and 2 mm.**
+
+   $$\sigma = \frac{112500}{60 \times 16} = 117 \text{ MPa}, \qquad \sigma = \frac{112500}{60 \times 4} = 469 \text{ MPa}$$ ✅
+
+3. **Ratio at 2 mm.**
+
+   $$\frac{469}{4.17} = \frac{6a}{t} = \frac{6 \times 37.5}{2} = 112.5$$ ✅
+
+4. **Answer and check.** <span data-check="4.17" data-unit="MPa" data-label="Stress at 2 mm, load along Z" /> <span data-check="469" data-unit="MPa" data-label="Stress at 2 mm, load along Y" /> <span data-check="112.5" data-unit="" data-label="Ratio at 2 mm" /> Along Z the 2 mm wall sees 4.17 MPa and looks safe; along Y it sees 469 MPa, far above the 276 MPa yield. The sweep was right about the wrong load. Before the 125 runs, run one design and compare it with the hand estimate; a factor of 100 shows that the load direction is wrong. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: How long the sweep takes
+
+One run (build, mesh, solve, read) takes about 90 s on your workstation. You want to add a fourth variable, rib thickness, with 5 values, and compare the time with a Latin hypercube study of 60 designs.
+
+**Given:**
+- 5 values for each variable; 90 s per run
+- Three variables now, four with rib thickness
+
+**Find:** the number of runs and the hours for three and for four variables, and the hours for 60 runs.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Three variables.**
+
+   $$5^3 = 125 \text{ runs}, \qquad \frac{125 \times 90}{3600} = 3.1 \text{ h}$$ ✅
+
+2. **Four variables.**
+
+   $$5^4 = 625 \text{ runs}, \qquad \frac{625 \times 90}{3600} = 15.6 \text{ h}$$ ✅
+
+3. **Latin hypercube.**
+
+   $$\frac{60 \times 90}{3600} = 1.5 \text{ h}$$ ✅
+
+4. **Answer and check.** <span data-check="125" data-unit="runs" data-label="Runs, three variables" data-tol="0.1" /> <span data-check="3.1" data-unit="h" data-label="Hours, three variables" /> <span data-check="625" data-unit="runs" data-label="Runs, four variables" data-tol="0.1" /> <span data-check="15.6" data-unit="h" data-label="Hours, four variables" /> <span data-check="1.5" data-unit="h" data-label="Hours for 60 runs" /> The full grid grows five times with each new variable: an overnight run at four variables, 3125 runs (78 h) at five. A sample of 60 well-spread designs takes 1.5 h and is enough to see which variables matter; then run a fine grid only over those. ✅
+
+</Steps>
+
+</details>
+
 ## Course Summary: What You Have Built
 
 <InArticleAd />
