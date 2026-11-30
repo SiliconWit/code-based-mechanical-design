@@ -1392,7 +1392,13 @@ print(f"  Depth:  {ext_d:.1f} mm")
 print(f"  Height: {ext_h:.1f} mm")
 print(f"\nBoard: {board.width} x {board.height} mm")
 print(f"Mounting holes: {len(board.mounting_holes)}")
-print(f"Port cutouts: {len(board.connectors)}")
+# add_port_cutouts cuts only connectors on a board edge; the GPIO header
+# stands inside the board and goes through the lid slot instead
+n_cut = sum(1 for c in board.connectors
+            if c.position.x <= 1 or c.position.x >= board.width - 1
+            or c.position.y <= 1 or c.position.y >= board.height - 1)
+print(f"Connectors: {len(board.connectors)}")
+print(f"Port cutouts in the walls: {n_cut}")
 print(f"\nFiles exported:")
 print(f"  rpi4_shell.step  : CNC/CAD interchange")
 print(f"  rpi4_lid.step    : CNC/CAD interchange")
@@ -1412,7 +1418,8 @@ Enclosure dimensions (exterior):
 
 Board: 85.0 x 56.0 mm
 Mounting holes: 4
-Port cutouts: 8
+Connectors: 8
+Port cutouts in the walls: 7
 
 Files exported:
   rpi4_shell.step  : CNC/CAD interchange
