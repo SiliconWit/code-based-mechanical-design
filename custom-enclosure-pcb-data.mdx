@@ -277,7 +277,7 @@ def extract_connectors(tree: list) -> list[Connector]:
         'HDMI_Micro':{'type': 'HDMI_Micro','w': 7.5,'h': 3.5, 'd': 8.0},
         'HDMI_A':    {'type': 'HDMI',   'w': 15.0, 'h': 6.0, 'd': 12.0},
         'RJ45':      {'type': 'RJ45',   'w': 16.0, 'h': 13.5,'d': 21.5},
-        'PinHeader': {'type': 'GPIO',   'w': 50.8, 'h': 8.5, 'd': 2.54},
+        'PinHeader': {'type': 'GPIO',   'w': 50.8, 'h': 8.5, 'd': 5.08},  # 2 rows of pins
         'BarrelJack':{'type': 'Power',  'w': 9.0,  'h': 11.0,'d': 14.0},
         'Jack_DC':   {'type': 'Power',  'w': 9.0,  'h': 11.0,'d': 14.0},
     }
@@ -446,7 +446,7 @@ def raspberry_pi_4_data() -> BoardData:
                       16.0, 13.5, 21.5, "RJ45"),
             # GPIO header (top edge)
             Connector("GPIO_40pin", Point2D(32.5, 3.5), 0,
-                      51.0, 8.5, 2.54, "GPIO"),
+                      51.0, 8.5, 5.08, "GPIO"),   # 2 rows of 20 pins
         ],
         board_thickness=1.4
     ))
@@ -568,7 +568,7 @@ Each tab adds one feature to the shell:
 - **Port cutouts**: one opening for each connector on a board edge.
 - **Ventilation** and **snap-fit**: slots or hexagonal holes, and the hook.
 
-Check three things in a 3D viewer after the export. First, each opening must be in the wall its connector faces. Second, each port opening starts at the top face of the board, where the connector sits, not at its underside: on the 1.6 mm board the USB-C opening covers heights 6.3 to 10.1 mm around a connector at 6.6 to 9.8 mm. Starting at the underside would end the opening one board thickness too low. Third, the box must not be a mirror image of the board. KiCad measures Y downward from the top edge of the board and CadQuery measures it upward, so `flip_y` turns every Y once, as soon as the data is read: the box seen from above then has the same layout as the board seen from above, with the USB-C and HDMI openings in their own wall and not where the GPIO header is.
+Check three things in a 3D viewer after the export. First, each opening must be in the wall its connector faces. Second, each port opening starts at the top face of the board, where the connector sits, not at its underside: on the 1.4 mm Raspberry Pi board the USB-C opening covers heights 6.1 to 9.9 mm around a connector at 6.4 to 9.6 mm. Starting at the underside would end the opening one board thickness too low. Third, the box must not be a mirror image of the board. KiCad measures Y downward from the top edge of the board and CadQuery measures it upward, so `flip_y` turns every Y once, as soon as the data is read: the box seen from above then has the same layout as the board seen from above, with the USB-C, both micro HDMI and the audio openings in one long wall, the USB and Ethernet openings in the short end, and the GPIO header along the other long side, as on the real board.
 
 <Tabs>
   <TabItem label="Shell Body">
@@ -783,11 +783,13 @@ def add_port_cutouts(shell: cq.Workplane, board: BoardData,
     - Vertically: from the top face of the board to connector height + tolerance
     - Depth: through the enclosure wall + extra for clean cut
 
-    Connector rotation determines which wall gets the cutout:
-    - 0°   → bottom wall (positive Y face of enclosure)
-    - 90°  → right wall (positive X face)
-    - 180° → top wall (negative Y face)
-    - 270° → left wall (negative X face)
+    The board edge a connector sits on decides the wall (after flip_y):
+    - y = 0 edge      → front wall (-Y): USB-C, micro HDMI, audio
+    - y = height edge → back wall (+Y)
+    - x = width edge  → right wall (+X): USB-A, Ethernet
+    - x = 0 edge      → left wall (-X)
+    The "XZ" workplane faces -Y, so the cutout is drawn at the
+    origin and then moved to its wall with translate().
     """
     int_w = params.interior_width(board)
     int_d = params.interior_depth(board)
@@ -820,19 +822,19 @@ def add_port_cutouts(shell: cq.Workplane, board: BoardData,
             # Connector on the +Y edge (after the flip) → cut in +Y wall
             cutout = (
                 cq.Workplane("XZ")
-                .workplane(offset=int_d / 2 + params.wall_thickness / 2)
                 .center(cx, cut_z_center)
                 .rect(cut_w, cut_h)
                 .extrude(wall_cut_depth, both=True)
+                .translate((0, int_d / 2 + params.wall_thickness / 2, 0))
             )
         elif conn.position.y <= 1:
             # Connector on the -Y edge → cut in -Y wall
             cutout = (
                 cq.Workplane("XZ")
-                .workplane(offset=-int_d / 2 - params.wall_thickness / 2)
                 .center(cx, cut_z_center)
                 .rect(cut_w, cut_h)
                 .extrude(wall_cut_depth, both=True)
+                .translate((0, -int_d / 2 - params.wall_thickness / 2, 0))
             )
         elif conn.position.x >= board.width - 1:
             # Connector on right edge → cut in +X wall
@@ -1116,7 +1118,9 @@ def add_snap_hooks(shell: cq.Workplane, board: BoardData,
     shell_top = params.bottom_thickness + params.interior_height
     hook_z_start = shell_top - L
 
-    # Place hooks on front and back walls (Y walls), centered
+    # Place hooks on front and back walls (Y walls), near the right-hand
+    # end: the middle of the front wall is taken by the port openings
+    x_hook = int_w / 2 - w / 2 - 8.0
     for y_sign in [1, -1]:
         wall_y = y_sign * int_d / 2  # inner face of this wall
 
@@ -1125,7 +1129,7 @@ def add_snap_hooks(shell: cq.Workplane, board: BoardData,
         beam = (
             cq.Workplane("XY")
             .box(w, t, L, centered=(True, True, False))
-            .translate((0, wall_y - y_sign * t / 2, hook_z_start))
+            .translate((x_hook, wall_y - y_sign * t / 2, hook_z_start))
         )
 
         # Hook catch at the bottom of the cantilever
@@ -1144,7 +1148,7 @@ def add_snap_hooks(shell: cq.Workplane, board: BoardData,
             cq.Workplane("YZ")
             .polyline(hook_pts).close()
             .extrude(w)
-            .translate((-w / 2, 0, 0))
+            .translate((x_hook - w / 2, 0, 0))
         )
 
         shell = shell.union(beam).union(hook)
@@ -1164,6 +1168,7 @@ def add_snap_catches(lid: cq.Workplane, board: BoardData,
     w = snap["beam_width"]
     hook_h = snap["hook_height"]
     hook_d = snap["hook_depth"]
+    x_hook = int_w / 2 - w / 2 - 8.0   # same place as the hooks
 
     for y_sign in [1, -1]:
         wall_y = y_sign * int_d / 2
@@ -1171,10 +1176,10 @@ def add_snap_catches(lid: cq.Workplane, board: BoardData,
         # Cut a slot in the lid edge for the hook to engage
         catch_slot = (
             cq.Workplane("XZ")
-            .workplane(offset=wall_y)
-            .center(0, -hook_h / 2)
+            .center(x_hook, -hook_h / 2)
             .rect(w + 0.6, hook_h + 0.3)
             .extrude(hook_d + 1, both=True)
+            .translate((0, wall_y, 0))
         )
 
         lid = lid.cut(catch_slot)
@@ -1308,14 +1313,15 @@ def add_gpio_slot_to_lid(lid: cq.Workplane, board: BoardData,
 def add_lid_label(lid: cq.Workplane, text: str = "RPi4",
                   depth: float = 0.4) -> cq.Workplane:
     """
-    Emboss or engrave a text label on the lid top surface.
+    Engrave a text label into the lid top surface.
     Note: CadQuery text requires the 'text' parameter as a string.
     Engraved text is easier to print reliably than embossed.
     """
+    top_z = lid.val().BoundingBox().zmax   # the outside face of the lid
     label = (
         cq.Workplane("XY")
-        .workplane(offset=0)  # top surface of lid
-        .text(text, fontsize=8, distance=-depth)
+        .workplane(offset=top_z)
+        .text(text, fontsize=8, distance=-depth)   # cut down into the lid
     )
 
     lid = lid.cut(label)
