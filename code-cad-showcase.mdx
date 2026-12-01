@@ -616,7 +616,7 @@ export_all(spring, "07_spring", (140, 150, 170), tolerance=0.5)
 
 
 <Card title="Why Code Works Well Here" icon="rocket">
-Three planet gears run between a sun gear and a ring gear with teeth on its inside. Sizes come from the tooth counts and one `module` (pitch diameter divided by number of teeth, in mm). A planet must fit between the sun and the ring, so `ring_z = sun_z + 2 * planet_z`: 16 + 2 × 8 = 32 teeth. The teeth here are straight-sided points, not the involute shape that real gears need, so a printed copy will not run smoothly.
+Three planet gears run between a sun gear and a ring gear with teeth on its inside. Sizes come from the tooth counts and one `module` (pitch diameter divided by number of teeth, in mm). A planet must fit between the sun and the ring, so `ring_z = sun_z + 2 * planet_z`: 16 + 2 × 8 = 32 teeth. The teeth here are straight-sided points, not the involute shape that real gears need, so a printed copy will not run smoothly; the involute gear lesson builds the real shape. Each planet is turned so that its teeth fall into the gaps of the sun and the ring, which works because (16 + 32) / 3 = 16 is a whole number. The ring's tooth spaces are cut 0.15 mm wider all round, so the planets run free. The carrier sits under the gears and carries the planets on three pins.
 </Card>
 
 ```python
@@ -644,11 +644,13 @@ planet_r = module * planet_z / 2
 ring_r = module * ring_z / 2
 orbit_r = sun_r + planet_r      # Planet orbit radius
 
-def make_gear_profile(z, m, pa=20):
-    """Create a simplified gear profile using polygon approximation."""
+def make_gear_profile(z, m, pa=20, internal=False):
+    """Create a simplified gear profile using polygon approximation.
+    internal=True gives the cutter for a ring gear: its teeth reach
+    1.25 m out (the ring's roots) and its roots stop 1 m in (the ring's tips)."""
     r_pitch = m * z / 2
-    r_outer = r_pitch + m
-    r_root = r_pitch - 1.25 * m
+    r_outer = r_pitch + (1.25 * m if internal else m)
+    r_root = r_pitch - (m if internal else 1.25 * m)
 
     points = []
     for i in range(z):
@@ -681,15 +683,16 @@ def make_gear(z, m, height, bore_d=0):
     return gear
 
 def make_ring_gear(z_ring, z_planet, m, height):
-    """Create an internal ring gear (outer disc with internal teeth)."""
+    """Create an internal ring gear: a ring with its teeth cut right through."""
     r_outer = m * z_ring / 2 + 3 * m
-    pts = make_gear_profile(z_ring, m)
+    pts = make_gear_profile(z_ring, m, internal=True)
     inner_profile = (
         cq.Workplane("XY")
         .polyline(pts).close()
+        .offset2D(0.15)          # 0.15 mm of play, so the planets do not bind
         .extrude(height)
     )
-    outer_disc = cq.Workplane("XY").cylinder(height, r_outer)
+    outer_disc = cq.Workplane("XY").circle(r_outer).extrude(height)
     ring = outer_disc.cut(inner_profile)
     return ring
 
@@ -701,19 +704,37 @@ for i in range(n_planets):
     angle = 2 * math.pi * i / n_planets
     px = orbit_r * math.cos(angle)
     py = orbit_r * math.sin(angle)
+    # Turn each planet so a gap faces the sun's tooth at that angle:
+    # the planet turns by angle * (1 + sun_z / planet_z), plus half a tooth
+    spin = math.degrees(angle * (1 + sun_z / planet_z) + math.pi - math.pi / planet_z)
     planet = make_gear(planet_z, module, gear_h, bore_d=4)
-    planet = planet.translate((px, py, 0))
+    planet = planet.rotate((0, 0, 0), (0, 0, 1), spin).translate((px, py, 0))
     planets.append(planet)
 
+# The ring turns by half a tooth so its teeth sit in the planets' gaps
 ring = make_ring_gear(ring_z, planet_z, module, gear_h)
+ring = ring.rotate((0, 0, 0), (0, 0, 1), 180 / ring_z)
 
-# Carrier plate
+# Carrier plate: 3 mm thick, 1 mm below the gears, with a pin in each
+# planet's bore (0.2 mm smaller, so the planet turns on it)
+carrier_t = 3.0
 carrier = (
     cq.Workplane("XY")
-    .workplane(offset=-3)
-    .cylinder(3, orbit_r + planet_r - 2)
+    .workplane(offset=-1 - carrier_t)
+    .circle(orbit_r + planet_r - 2)
+    .circle(3)                       # 6 mm hole for the sun's shaft
+    .extrude(carrier_t)
 )
-carrier = carrier.faces(">Z").workplane().hole(6)
+for i in range(n_planets):
+    angle = 2 * math.pi * i / n_planets
+    pin = (
+        cq.Workplane("XY")
+        .workplane(offset=-1)
+        .center(orbit_r * math.cos(angle), orbit_r * math.sin(angle))
+        .circle(1.9)
+        .extrude(1 + gear_h)
+    )
+    carrier = carrier.union(pin)
 
 parts = [
     (sun, "sun_gear", (218, 165, 32)),       # Gold
