@@ -582,6 +582,16 @@ def compression_spring(
     # wire cross-section along it, starting normal to the helix
     spring = sweep_round_wire(helix_points, d)
 
+    if end_type == "squared_ground":
+        # Grind the ends flat: keep only what lies between z = 0 and
+        # z = L_f, so the spring stands square at its free length
+        keep = (
+            cq.Workplane("XY")
+            .rect(2 * D, 2 * D)
+            .extrude(L_f)
+        )
+        spring = spring.intersect(keep)
+
     return spring
 
 # Design a compression spring
