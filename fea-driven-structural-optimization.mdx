@@ -95,7 +95,7 @@ The part is an L-bracket, the angle piece that holds a motor, a sensor or a shel
    └───────────────────────────────────┘
 ```
 
-- The base plate is bolted to a surface through four holes.
+- The base plate is bolted to a surface through four holes. The two near the web move forward when the fillet grows, so a bolt head never sits on the curved surface.
 - The web carries the load at a hole near its top.
 - A rib is a thin triangular wall that braces the corner, as a diagonal strut braces a shelf.
 - A fillet is a rounded inside corner. A sharp inside corner concentrates stress and a rounded one spreads it.
@@ -249,21 +249,26 @@ def parametric_bracket(
                 pass  # Skip if fillet fails on complex geometry
 
     # === Mounting holes in the base plate ===
+    # The front pair sits hole_inset from the front edge. The back pair
+    # must stay clear of the fillet under the web, with 1 mm of flat
+    # plate left between the hole and the start of the fillet.
+    y_front = -base_depth/2 + hole_inset
+    y_back = min(base_depth/2 - hole_inset,
+                 base_depth/2 - t - fillet_radius - hole_diameter/2 - 1.0)
     hole_positions = [
-        (base_width/2 - hole_inset, base_depth/2 - hole_inset),
-        (base_width/2 - hole_inset, -base_depth/2 + hole_inset),
-        (-base_width/2 + hole_inset, base_depth/2 - hole_inset),
-        (-base_width/2 + hole_inset, -base_depth/2 + hole_inset),
+        (x, y)
+        for x in (-base_width/2 + hole_inset, base_width/2 - hole_inset)
+        for y in (y_front, y_back)
     ]
 
     for hx, hy in hole_positions:
-        bracket = (
-            bracket
-            .faces("<Z")
-            .workplane()
-            .pushPoints([(hx, hy)])
-            .hole(hole_diameter, t)
+        hole = (
+            cq.Workplane("XY")
+            .center(hx, hy)
+            .circle(hole_diameter / 2)
+            .extrude(t)
         )
+        bracket = bracket.cut(hole)
 
     # === Load application hole in the web ===
     load_hole_z = t + web_height * 0.75  # 75% up the web
