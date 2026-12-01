@@ -570,12 +570,27 @@ def make_cosmetic_thread(diameter, pitch, length, external=True):
 
 <InArticleAd />
 
-The function looks up the size in the tables and joins three solids: a six-sided head, a plain shank and a thread. The length you pass is measured from under the head, as on a bolt you buy, so an M8x40 is 45.3 mm long over all. The thread takes the standard length $b$ and the shank takes the rest. The validation tab measures the finished solid and compares it with the table.
+The function looks up the size in the tables and joins three solids: a six-sided head, a plain shank and a thread. The length you pass is measured from under the head, as on a bolt you buy, so an M8x40 is 45.3 mm long over all. The thread takes the standard length $b$ and the shank takes the rest. Last, `chamfer_tip()` cuts a 45° chamfer on the end of the thread, down to the minor diameter, so a nut starts easily. The validation tab measures the finished solid and compares it with the table.
 
 <Tabs>
   <TabItem label="Function Code">
 
 ```python
+def chamfer_tip(part, d, P, z_tip):
+    """Cut a 45-degree chamfer on the end of an external thread,
+    from the minor diameter at the tip face up to the full diameter."""
+    c = (5/8) * (math.sqrt(3) / 2.0) * P      # thread depth
+    ring = (
+        cq.Workplane("XY")
+        .workplane(offset=z_tip)
+        .circle(d)
+        .extrude(c)
+    )
+    cone = cq.Solid.makeCone(d / 2.0 - c, d / 2.0, c,
+                             pnt=cq.Vector(0, 0, z_tip))
+    return part.cut(ring.cut(cone))
+
+
 def make_hex_bolt(size, length, thread_type="cosmetic"):
     """
     Generate an ISO 4014 hex bolt.
@@ -634,17 +649,14 @@ def make_hex_bolt(size, length, thread_type="cosmetic"):
     # Move thread to correct position
     thread = thread.translate((0, 0, thread_start_z))
 
-    # ─── Thread tip: 45-degree chamfer on the end ───
-    chamfer_height = d * 0.3
-    tip_cone = cq.Solid.makeCone(d / 2.0, 0, chamfer_height).moved(
-        cq.Location(cq.Vector(0, 0, thread_start_z - chamfer_height))
-    )
-
     # ─── Assembly ───
     bolt = head
     if shank_len > 0:
         bolt = bolt.union(shank)
     bolt = bolt.union(thread)
+
+    # ─── Thread tip: 45-degree chamfer down to the minor diameter ───
+    bolt = chamfer_tip(bolt, d, P, thread_start_z)
 
     return bolt
 ```
@@ -780,14 +792,14 @@ def make_socket_cap(size, length, thread_type="cosmetic"):
         thread = make_cosmetic_thread(d, P, thread_len, external=True)
     thread = thread.translate((0, 0, -shank_len - thread_len))
 
-    # ─── Chamfered tip ───
-    # Standard 45-degree chamfer at the screw tip
-
     # ─── Combine ───
     screw = head
     if shank is not None:
         screw = screw.union(shank)
     screw = screw.union(thread)
+
+    # ─── Tip: 45-degree chamfer, as on the hex bolt ───
+    screw = chamfer_tip(screw, d, P, -shank_len - thread_len)
 
     return screw
 ```
@@ -839,7 +851,7 @@ $$e_{socket} = \frac{s}{\cos(30°)} = \frac{2s}{\sqrt{3}}$$
 
 <InArticleAd />
 
-The function builds a six-sided block from the width across flats $s$ and the height $m$, cuts the hole, and widens both ends of it so that a bolt enters easily. It computes the width across corners as $s / \cos 30°$, for sharp corners. The table lists a smaller $e$, the minimum allowed, because real nuts have their corners cut off.
+The function builds a six-sided block from the width across flats $s$ and the height $m$, cuts the hole, and widens both ends of it with a cone so that a bolt enters easily. With `thread_type="helical"` the hole gets the real thread. The faster cosmetic option leaves a plain hole at the nominal diameter: the thread is not modelled, and a drawing marks it with its size, M8 x 1.25, as drawings usually do. It computes the width across corners as $s / \cos 30°$, for sharp corners. The table lists a smaller $e$, the minimum allowed, because real nuts have their corners cut off.
 
 <Tabs>
   <TabItem label="Function Code">
@@ -887,7 +899,8 @@ def make_nut(size, thread_type="cosmetic"):
         # leaves the matching internal thread
         bore = make_thread(d, P, m, external=True)
     else:
-        # Cosmetic: simple bore at minor diameter
+        # Cosmetic: a plain bore at the nominal diameter. The thread
+        # is not modelled; a drawing marks it with a callout (M8 x 1.25)
         bore = (
             cq.Workplane("XY")
             .circle(d / 2.0)      # clearance at nominal diameter
@@ -900,19 +913,20 @@ def make_nut(size, thread_type="cosmetic"):
     # ─── Chamfer the bore entries (both sides) ───
     # 30-degree lead-in chamfer for thread engagement
     chamfer_depth = P * 0.8
+    # Each cone is widest at the face and narrows to the bore inside
     top_chamfer = (
         cq.Workplane("XY")
         .workplane(offset=m - chamfer_depth)
-        .circle(d / 2.0 + chamfer_depth)
-        .workplane(offset=chamfer_depth)
         .circle(d / 2.0)
+        .workplane(offset=chamfer_depth)
+        .circle(d / 2.0 + chamfer_depth)
         .loft()
     )
     bottom_chamfer = (
         cq.Workplane("XY")
-        .circle(d / 2.0)
-        .workplane(offset=chamfer_depth)
         .circle(d / 2.0 + chamfer_depth)
+        .workplane(offset=chamfer_depth)
+        .circle(d / 2.0)
         .loft()
     )
 
@@ -929,7 +943,7 @@ def make_nut(size, thread_type="cosmetic"):
 from ocp_vscode import show
 
 # Generate individual nuts
-nut_m8 = make_nut("M8")
+nut_m8 = make_nut("M8", thread_type="helical")
 show(nut_m8)
 
 # Display a range of sizes side by side
