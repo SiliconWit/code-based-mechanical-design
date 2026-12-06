@@ -724,39 +724,50 @@ def add_standoffs(shell: cq.Workplane, board: BoardData,
 def add_corner_gussets(shell: cq.Workplane, board: BoardData,
                        params: EnclosureParams) -> cq.Workplane:
     """
-    Add triangular gussets at the base of each standoff for strength.
-    These connect the standoff to the nearest wall for rigidity.
+    Add a triangular rib at the base of each standoff, on the side facing
+    the nearest X wall, so a screw driven into the standoff cannot snap it.
+    Call it after add_standoffs(): the rib starts at the standoff's outer
+    wall, so it never fills the screw hole.
     """
     int_w = params.interior_width(board)
     int_d = params.interior_depth(board)
     origin_x = -int_w / 2 + params.pcb_tolerance
     origin_y = -int_d / 2 + params.pcb_tolerance
 
-    gusset_size = params.standoff_outer_dia  # triangular base length
-    gusset_thickness = 1.5  # mm
+    rib_length = params.standoff_outer_dia      # along the floor, at most
+    rib_thickness = 1.5                         # mm
+    r = params.standoff_outer_dia / 2
+    floor_z = params.bottom_thickness
+    top_z = floor_z + params.pcb_clearance_below - params.standoff_chamfer
 
     for hole in board.mounting_holes:
         cx = origin_x + hole.position.x
         cy = origin_y + hole.position.y
 
-        # Determine which corner this hole is nearest to
-        # and add a small triangular rib connecting standoff to wall
-        near_x_wall = -int_w / 2 if cx < 0 else int_w / 2
-        near_y_wall = -int_d / 2 if cy < 0 else int_d / 2
+        # point the rib at the nearest X wall, and stop it at the wall's inside
+        # face: a standoff close to the wall gets a short rib that joins the
+        # wall (0.5 mm into it, so the two fuse), never one that pokes through
+        dir_x = -1 if cx < 0 else 1
+        gap = int_w / 2 - abs(cx) - r               # standoff edge to the wall
+        if gap <= 0:
+            continue
+        length = min(rib_length, gap + 0.5)
 
-        # X-direction gusset (connects standoff to nearest X wall)
-        dir_x = 1 if near_x_wall > cx else -1
-        gusset_x = (
+        # The "XZ" workplane faces -Y, so its offset is measured along -Y:
+        # offset=-cy puts the sketch at y = cy, the standoff's own centre.
+        # moveTo() takes absolute sketch coordinates; center() would shift
+        # the origin, and the lineTo() calls below would then add cx twice.
+        rib = (
             cq.Workplane("XZ")
-            .workplane(offset=cy)
-            .center(cx, params.bottom_thickness)
-            .lineTo(cx + dir_x * gusset_size, params.bottom_thickness)
-            .lineTo(cx, params.bottom_thickness + params.pcb_clearance_below)
+            .workplane(offset=-cy)
+            .moveTo(cx + dir_x * r, floor_z)
+            .lineTo(cx + dir_x * (r + length), floor_z)
+            .lineTo(cx + dir_x * r, top_z)
             .close()
-            .extrude(gusset_thickness / 2, both=True)
+            .extrude(rib_thickness / 2, both=True)
         )
 
-        shell = shell.union(gusset_x)
+        shell = shell.union(rib)
 
     return shell
 ```
@@ -1364,6 +1375,9 @@ shell = add_shell_lip(shell, board, params)
 
 print("Adding PCB standoffs...")
 shell = add_standoffs(shell, board, params)
+
+print("Adding ribs at the standoff bases...")
+shell = add_corner_gussets(shell, board, params)
 
 print("Cutting port openings...")
 shell = add_port_cutouts(shell, board, params)
