@@ -1,10 +1,10 @@
 ---
 title: "Custom Enclosure from PCB Data"
-description: "Parse KiCad PCB files to auto-generate enclosures with standoffs, port cutouts, ventilation patterns and a screwed lid, all driven by real board data with CadQuery. The snap-fit as listed does not latch, and the lesson says why"
+description: "Parse KiCad PCB files to auto-generate enclosures with standoffs, port cutouts, ventilation patterns and a lid held by M3 screws in heat-set brass inserts, all driven by real board data with CadQuery. Includes snap-fit sizing from the allowed strain"
 contributors: "sam-macharia,consolata-kiiru,bright-gitari"
 pubDate: 2026-03-04
-tags: ["cadquery", "python", "enclosure-design", "pcb", "kicad", "3d-printing", "snap-fit", "parametric-design"]
-excerpt: "Parse KiCad PCB files to auto-generate enclosures with standoffs, port cutouts, ventilation patterns and a screwed lid, all driven by real board data with CadQuery."
+tags: ["cadquery", "python", "enclosure-design", "pcb", "kicad", "3d-printing", "heat-set-inserts", "snap-fit", "parametric-design"]
+excerpt: "Parse KiCad PCB files to auto-generate enclosures with standoffs, port cutouts, ventilation patterns and a lid held by M3 screws in heat-set brass inserts, all driven by real board data with CadQuery."
 heroImage: "https://cdn.siliconwit.com/education/code-based-mechanical-design/custom-enclosure-pcb-data.png"
 ---
 
@@ -25,7 +25,7 @@ import { Card, CardGrid, Badge, Steps, LinkButton, FileTree } from '@astrojs/sta
 
 import CodeBasedMechanicalDesignComments from '../../../../components/code-based-mechanical-design/CodeBasedMechanicalDesignComments.astro';
 
-A box drawn by hand around a circuit board is correct until the board changes. Move one connector by 2 mm and its opening is in the wrong place. In this lesson a script reads the outline, the mounting holes and the connector positions from a KiCad PCB (printed circuit board) file, then builds a printable shell and lid in CadQuery. You also size a snap-fit hook, and see why the hook as listed here does not yet hold the lid. #KiCad #EnclosureDesign #PCBAutomation
+A box drawn by hand around a circuit board is correct until the board changes. Move one connector by 2 mm and its opening is in the wrong place. In this lesson a script reads the outline, the mounting holes and the connector positions from a KiCad PCB (printed circuit board) file, then builds a printable shell and lid in CadQuery. The lid is held by four M3 screws in heat-set brass inserts, a joint that stays tight after hundreds of openings. You also size a snap-fit hook from the strain the plastic allows, and see why a printed box is better closed with screws. #KiCad #EnclosureDesign #PCBAutomation
 
 ## Learning Objectives
 
@@ -36,8 +36,9 @@ By the end of this lesson, you will be able to:
 3. Place PCB standoffs at mounting hole locations with correct height and screw sizing
 4. Cut port openings for USB, HDMI, Ethernet, GPIO, and power connectors from component data
 5. Design ventilation patterns (slot arrays, hexagonal grids) for thermal management
-6. Size a cantilever snap-fit from the strain the material allows, and say what a hook needs in order to latch
-7. Export a two-part enclosure (shell + lid) as STEP and STL files
+6. Hold the lid with M3 screws in heat-set brass inserts: size the insert hole, the bosses and the counterbored lid holes, and keep the bosses clear of the board and the ports
+7. Size a cantilever snap-fit from the strain the material allows, and say when a snap-fit suits a box better than screws
+8. Export a two-part enclosure (shell + lid) as STEP and STL files
 
 ## Understanding the KiCad PCB File Format
 
@@ -527,17 +528,25 @@ class EnclosureParams:
     standoff_hole_dia: float = 2.2     # M2.5 self-tapping or heat-set
     standoff_chamfer: float = 0.5
 
-    # Snap-fit
-    snap_width: float = 8.0
-    snap_depth: float = 1.5            # how far the hook protrudes
-    snap_height: float = 2.0           # height of the catch
-    snap_interference: float = 0.3     # press-fit interference
+    # Lid screws: M3 x 5.7 heat-set inserts in the shell, M3 x 8 screws
+    insert_hole_dia: float = 4.0       # CNC Kitchen M3 x 5.7 insert: hole 4.0 mm
+    insert_hole_depth: float = 8.0     # insert 5.7 mm + room for the screw tip
+    boss_wall: float = 2.0             # plastic around the hole (1.6 mm minimum)
+    boss_drop: float = 3.0             # shell boss top this far below the rim
+    screw_clearance_dia: float = 3.4   # M3 clearance hole in the lid
+    counterbore_dia: float = 6.0       # M3 socket head 5.5 mm, pan head 5.6 mm
+    counterbore_depth: float = 3.2     # M3 socket head is 3.0 mm high
 
     # Ventilation slots
     vent_slot_width: float = 1.5
     vent_slot_length: float = 12.0
     vent_slot_spacing: float = 3.0
     vent_margin: float = 5.0
+
+    @property
+    def boss_dia(self) -> float:
+        """Outside diameter of a lid screw boss: 4.0 + 2 x 2.0 = 8.0 mm."""
+        return self.insert_hole_dia + 2 * self.boss_wall
 
     @property
     def interior_height(self) -> float:
@@ -566,7 +575,8 @@ Each tab adds one feature to the shell:
 - **Shell body**: a box with rounded corners, hollowed from the top. `add_shell_lip` removes the inner half of the wall over the top 2 mm, which leaves a step for the lid.
 - **Standoffs**: one post under each mounting hole. The origin of the box is at its center, so a board position $x$ becomes $x$ minus half the inner width, plus the clearance.
 - **Port cutouts**: one opening for each connector on a board edge.
-- **Ventilation** and **snap-fit**: slots or hexagonal holes, and the hook.
+- **Ventilation**: slots or hexagonal holes.
+- **Lid screw bosses**: a post at each corner for a heat-set insert, and the matching screw holes in the lid.
 
 Check three things in a 3D viewer after the export. First, each opening must be in the wall its connector faces. Second, each port opening starts at the top face of the board, where the connector sits, not at its underside: on the 1.4 mm Raspberry Pi board the USB-C opening covers heights 6.1 to 9.9 mm around a connector at 6.4 to 9.6 mm. Starting at the underside would end the opening one board thickness too low. Third, the box must not be a mirror image of the board. KiCad measures Y downward from the top edge of the board and CadQuery measures it upward, so `flip_y` turns every Y once, as soon as the data is read: the box seen from above then has the same layout as the board seen from above, with the USB-C, both micro HDMI and the audio openings in one long wall, the USB and Ethernet openings in the short end, and the GPIO header along the other long side, as on the real board.
 
@@ -1051,149 +1061,129 @@ def add_hex_ventilation(shell: cq.Workplane, board: BoardData,
 ```
 
   </TabItem>
-  <TabItem label="Snap-Fit Features">
+  <TabItem label="Lid Screw Bosses">
 
 ```python
 """
-Snap-fit hooks for tool-free lid attachment.
-Uses cantilever snap-fit design with calculated deflection.
+Lid screws: an M3 heat-set brass insert in a boss at each corner of the
+shell, and an M3 screw through a counterbored hole in the lid.
 """
 
 import cadquery as cq
 import math
 
-def calculate_snap_fit(params: EnclosureParams,
-                       material: str = "PLA") -> dict:
+def lid_screw_positions(board: BoardData,
+                        params: EnclosureParams) -> list[tuple[float, float]]:
     """
-    Calculate snap-fit geometry from material properties.
+    Centre of each corner boss, in box coordinates.
 
-    Cantilever beam deflection: delta = (P * L^3) / (3 * E * I)
-    Maximum strain: epsilon = (3 * delta * t) / (2 * L^2)
-
-    For PLA: E ≈ 3500 MPa, allowable strain ≈ 2%
-    For PETG: E ≈ 2100 MPa, allowable strain ≈ 3%
+    The board fills the inside with only pcb_tolerance to spare, so a boss
+    inside a corner would stand over the board and stop it from going in.
+    Each boss sits instead just outside the inside corner: its centre is
+    one boss radius out from both inner wall planes, so the post only
+    touches those planes and the board still drops straight in.
     """
-    properties = {
-        "PLA":  {"E": 3500, "max_strain": 0.02},
-        "PETG": {"E": 2100, "max_strain": 0.03},
-        "ABS":  {"E": 2300, "max_strain": 0.03},
-    }
+    off = params.boss_dia / 2
+    hx = params.interior_width(board) / 2 + off
+    hy = params.interior_depth(board) / 2 + off
+    return [(sx * hx, sy * hy) for sx in (-1, 1) for sy in (-1, 1)]
 
-    prop = properties.get(material, properties["PLA"])
+def boss_solid(board: BoardData, params: EnclosureParams,
+               cx: float, cy: float, z0: float, height: float) -> cq.Workplane:
+    """
+    One corner boss from z0 to z0 + height: a round post, plus a block
+    from the post centre to the inside corner that joins it to both walls.
+    """
+    corner_x = math.copysign(params.interior_width(board) / 2, cx)
+    corner_y = math.copysign(params.interior_depth(board) / 2, cy)
 
-    # Snap hook thickness (beam thickness)
-    t = 1.0  # mm
+    post = (
+        cq.Workplane("XY")
+        .workplane(offset=z0)
+        .center(cx, cy)
+        .circle(params.boss_dia / 2)
+        .extrude(height)
+    )
+    block = (
+        cq.Workplane("XY")
+        .workplane(offset=z0)
+        .center((cx + corner_x) / 2, (cy + corner_y) / 2)
+        .rect(abs(cx - corner_x), abs(cy - corner_y))
+        .extrude(height)
+    )
+    return post.union(block)
 
-    # Required deflection = snap depth
-    delta = params.snap_depth
-
-    # Minimum beam length to stay within allowable strain
-    # epsilon = (3 * delta * t) / (2 * L^2)
-    # L = sqrt((3 * delta * t) / (2 * epsilon_max))
-    L_min = math.sqrt((3 * delta * t) / (2 * prop["max_strain"]))
-
-    # Use at least 1.5× minimum length for safety factor
-    L = max(L_min * 1.5, 8.0)
-
-    return {
-        "beam_length": L,
-        "beam_thickness": t,
-        "hook_depth": params.snap_depth,
-        "hook_height": params.snap_height,
-        "beam_width": params.snap_width,
-        "material": material,
-        "E_modulus": prop["E"],
-        "max_strain": prop["max_strain"],
-        "min_length": L_min,
-    }
-
-def add_snap_hooks(shell: cq.Workplane, board: BoardData,
+def add_lid_bosses(shell: cq.Workplane, board: BoardData,
                    params: EnclosureParams) -> cq.Workplane:
     """
-    Add snap-fit hooks on the interior wall near the top of the shell.
-    Hooks are placed on the long sides (front and back walls).
-
-    Each hook is a cantilever beam with a 45° catch at the end.
+    Add a boss at each outside corner, from the floor up to boss_drop
+    below the rim, with a hole for the insert in its top.
+    Each boss stands on the print bed, so it needs no support.
     """
-    snap = calculate_snap_fit(params)
-    int_w = params.interior_width(board)
-    int_d = params.interior_depth(board)
+    rim_z = params.bottom_thickness + params.interior_height
+    top_z = rim_z - params.boss_drop
 
-    L = snap["beam_length"]
-    t = snap["beam_thickness"]
-    w = snap["beam_width"]
-    hook_d = snap["hook_depth"]
-    hook_h = snap["hook_height"]
+    for cx, cy in lid_screw_positions(board, params):
+        boss = boss_solid(board, params, cx, cy, 0.0, top_z)
 
-    # Hook Z position: near top of shell
-    shell_top = params.bottom_thickness + params.interior_height
-    hook_z_start = shell_top - L
-
-    # Place hooks on front and back walls (Y walls), near the right-hand
-    # end: the middle of the front wall is taken by the port openings
-    x_hook = int_w / 2 - w / 2 - 8.0
-    for y_sign in [1, -1]:
-        wall_y = y_sign * int_d / 2  # inner face of this wall
-
-        # Cantilever beam on interior wall face:
-        # w wide (X), t thick (Y, into the interior), L tall (Z)
-        beam = (
+        insert_hole = (
             cq.Workplane("XY")
-            .box(w, t, L, centered=(True, True, False))
-            .translate((x_hook, wall_y - y_sign * t / 2, hook_z_start))
+            .workplane(offset=top_z - params.insert_hole_depth)
+            .center(cx, cy)
+            .circle(params.insert_hole_dia / 2)
+            .extrude(params.insert_hole_depth + 1)
         )
 
-        # Hook catch at the bottom of the cantilever
-        # 45° ramp + vertical catch face.
-        # The profile is drawn in the YZ plane, pointing into the
-        # interior, and extruded along X over the hook width.
-        y0 = wall_y - y_sign * t  # inner face of the beam
-        hook_pts = [
-            (y0, hook_z_start),
-            (y0 - y_sign * hook_d, hook_z_start),
-            (y0 - y_sign * hook_d, hook_z_start + hook_h),
-            (y0, hook_z_start + hook_h + hook_d),  # 45° ramp
-        ]
-
-        hook = (
-            cq.Workplane("YZ")
-            .polyline(hook_pts).close()
-            .extrude(w)
-            .translate((x_hook - w / 2, 0, 0))
-        )
-
-        shell = shell.union(beam).union(hook)
+        shell = shell.union(boss).cut(insert_hole)
 
     return shell
 
-def add_snap_catches(lid: cq.Workplane, board: BoardData,
-                     params: EnclosureParams) -> cq.Workplane:
+def add_lid_screw_ears(lid: cq.Workplane, board: BoardData,
+                       params: EnclosureParams) -> cq.Workplane:
     """
-    Add matching snap catch slots on the lid edges.
-    These are recesses that the shell hooks engage into.
+    Add an ear at each lid corner that comes down boss_drop over the
+    shell boss, with a clearance hole and a counterbore for the head.
+    The lid's own frame: underside of the panel at z = 0.
     """
-    snap = calculate_snap_fit(params)
     int_w = params.interior_width(board)
     int_d = params.interior_depth(board)
+    ext_w = int_w + 2 * params.wall_thickness
+    ext_d = int_d + 2 * params.wall_thickness
+    tol = params.lid_tolerance
 
-    w = snap["beam_width"]
-    hook_h = snap["hook_height"]
-    hook_d = snap["hook_depth"]
-    x_hook = int_w / 2 - w / 2 - 8.0   # same place as the hooks
+    lid_top = params.wall_thickness
+    ear_bottom = -params.boss_drop
 
-    for y_sign in [1, -1]:
-        wall_y = y_sign * int_d / 2
+    # Below the panel the ear must stay out of the shell, with the lid gap
+    shell_outside = (
+        cq.Workplane("XY")
+        .workplane(offset=ear_bottom - 1)
+        .rect(ext_w + 2 * tol, ext_d + 2 * tol)
+        .extrude(params.boss_drop + 1)          # stops at the panel, z = 0
+        .edges("|Z")
+        .fillet(params.corner_radius + tol)
+    )
 
-        # Cut a slot in the lid edge for the hook to engage
-        catch_slot = (
-            cq.Workplane("XZ")
-            .center(x_hook, -hook_h / 2)
-            .rect(w + 0.6, hook_h + 0.3)
-            .extrude(hook_d + 1, both=True)
-            .translate((0, wall_y, 0))
+    for cx, cy in lid_screw_positions(board, params):
+        ear = boss_solid(board, params, cx, cy, ear_bottom,
+                         params.boss_drop + lid_top)
+        lid = lid.union(ear.cut(shell_outside))
+
+        clearance = (
+            cq.Workplane("XY")
+            .workplane(offset=ear_bottom - 1)
+            .center(cx, cy)
+            .circle(params.screw_clearance_dia / 2)
+            .extrude(params.boss_drop + lid_top + 2)
         )
-
-        lid = lid.cut(catch_slot)
+        counterbore = (
+            cq.Workplane("XY")
+            .workplane(offset=lid_top - params.counterbore_depth)
+            .center(cx, cy)
+            .circle(params.counterbore_dia / 2)
+            .extrude(params.counterbore_depth + 1)
+        )
+        lid = lid.cut(clearance).cut(counterbore)
 
     return lid
 ```
@@ -1201,7 +1191,58 @@ def add_snap_catches(lid: cq.Workplane, board: BoardData,
   </TabItem>
 </Tabs>
 
-### How a snap-fit works, and why this one does not latch
+### Why inserts, not snap hooks, on a printed box
+
+A snap hook is common on moulded boxes. On a printed box it is a poor choice:
+
+- **It bends across the layers.** A box is printed upright, so a hook on its wall bends where one layer joins the next. That joint is the weakest part of a print, and the hook cracks there.
+- **The plastic stretches very little.** PLA allows a strain of only about 2 percent and PETG about 3, so a printed hook must be long and thin to bend at all.
+- **It loosens when warm.** Under a steady load, PLA slowly gives way (creep), more so near a warm board. A hook that is bent all the time loses its grip.
+
+Screws in heat-set brass inserts avoid all three. The thread is brass, so it survives hundreds of openings. A screw driven straight into the plastic wears its own thread out much sooner. Four screws clamp the lid with a steady force, so they can also press a gasket. And it is the way our own field boxes close.
+
+### Lid screws: inserts, bosses and holes
+
+A heat-set insert is a short brass sleeve, knurled outside and threaded inside. You press it into a slightly smaller hole with a hot soldering iron. The plastic around it melts, flows into the knurls and sets, so the insert cannot turn or pull out.
+
+The lesson uses the common short M3 insert, **M3 × 5.7 mm** (CNC Kitchen M3 Standard). Other makers sell the same size, such as the Ruthex RX-M3x5.7; use the hole size on your own maker's sheet. CNC Kitchen's table for this insert gives:
+
+| Insert M3 × 5.7 | Value |
+|---|---|
+| Length | 5.7 mm |
+| Outside diameter | 4.6 mm |
+| Hole diameter | 4.0 mm |
+| Smallest wall around the hole | 1.6 mm |
+| Hole depth | about 1 mm more than the insert, for a blind hole |
+
+Source: the CNC Kitchen threaded insert table and its insert guide ("Tips and tricks for threaded inserts in 3D printing", cnckitchen.com). CNC Kitchen suggests an iron at about **225 °C for PLA** and **245 °C for PETG**, 10 to 20 °C above the print temperature. Press the insert straight down, slowly, and stop when its top is level with the boss. A printed hole often comes out a little small. If the insert needs force, print a test hole and set `insert_hole_dia` to 4.1 mm.
+
+The code sets each part from these values:
+
+- **Insert hole**: 4.0 mm, 8.0 mm deep. The insert takes 5.7 mm; the rest is room for the screw tip and the plastic that the insert pushes down.
+- **Boss**: 4.0 + 2 × 2.0 = 8.0 mm across, so 2.0 mm of plastic around the hole, five passes of a 0.4 mm nozzle and more than the 1.6 mm minimum.
+- **Where**: the board is 85 × 56 mm and the inside is 86 × 57 mm, so there is no room for a boss inside a corner: it would stand over the board, and the board could not go in. Each boss is outside the inside corner, centred 4.0 mm out from both inner wall planes, at $(\pm 47.0, \pm 32.5)$ mm. It stays wholly outside the space the board drops through. The bosses add four round lugs to the corners, and the outside of the box is now 102.0 × 73.0 mm across the lugs. The walls between them stay 90.0 × 61.0 mm.
+- **Height**: each boss stands on the floor and ends 3.0 mm below the rim, at 18.6 mm. It prints with no support.
+- **Lid ears**: the lid has a matching ear at each corner that comes down the same 3.0 mm, outside the wall with the 0.15 mm lid gap. The ear is 5.0 mm tall: a 3.4 mm clearance hole and a 6.0 mm counterbore 3.2 mm deep, for an M3 socket head (5.5 mm across, 3.0 mm high) or a pan head (5.6 mm across). That leaves 1.8 mm of plastic under the head.
+- **Screw**: M3 × 8. It goes 8 - 1.8 = 6.2 mm into the boss, through the whole 5.7 mm insert, and ends 1.8 mm above the bottom of the hole.
+
+```text
+   heights at one corner screw, in mm
+
+   23.6  top of the lid ear, where the 6.0 mm counterbore starts
+   20.4  floor of the counterbore: the screw head sits here
+   18.6  top of the shell boss and of the insert; the lid ear sits here
+   12.9  bottom of the insert, 5.7 mm long
+   12.4  tip of the M3 x 8 screw
+   10.6  bottom of the 4.0 mm hole, 8.0 mm deep
+    0.0  floor of the box, where the boss stands
+```
+
+The positions come from one function, `lid_screw_positions`, for the shell and for the lid, so the holes in the two parts always line up. Change the board and both move together.
+
+### How a snap-fit works
+
+A snap-fit still has its place. On a moulded box, or on a cover that is opened once or twice in its life, it saves the screws and the time to drive them. So it is worth knowing how to size one.
 
 A snap-fit hook is a thin beam fixed at one end (a cantilever), like a diving board, with a catch on its free end. During assembly a ramp on the catch pushes the beam aside; past an edge on the other part it springs back, and the flat face of the catch holds behind that edge.
 
@@ -1211,26 +1252,63 @@ $$
 \varepsilon = \frac{3\,\delta\,t}{2\,L^2}
 $$
 
-Here $\delta$ is the deflection of the free end, $t$ the thickness of the beam and $L$ its length, all in mm. A longer or thinner beam is strained less. `calculate_snap_fit` solves this for the shortest safe beam. For $\delta = 1.5$ mm, $t = 1.0$ mm and the 2 percent that PLA allows, $L_{min} = \sqrt{3 \times 1.5 \times 1.0 / (2 \times 0.02)} = 10.6$ mm. The code uses 1.5 times this, 15.9 mm. That calculation is sound. The geometry built from it is not:
+Here $\delta$ is the deflection of the free end, $t$ the thickness of the beam and $L$ its length, all in mm. A longer or thinner beam is strained less. `calculate_snap_fit` solves this for the shortest safe beam. For $\delta = 1.5$ mm, $t = 1.0$ mm and the 2 percent that PLA allows, $L_{min} = \sqrt{3 \times 1.5 \times 1.0 / (2 \times 0.02)} = 10.6$ mm. The code uses 1.5 times this, 15.9 mm.
 
-:::caution[The snap-fit as listed does not hold the lid]
-The code builds solids without error, but the two parts never engage:
+```python
+"""
+Snap-fit sizing: the shortest cantilever beam that bends by the catch
+depth without passing the strain the material allows.
+"""
 
-- **The beam cannot bend.** It is joined to the inner face of the wall over its whole length. A cantilever must be free except at its fixed end.
-- **The catch is in the wrong place.** It is at the lower end of the beam, 5.7 to 9.2 mm above the outside bottom. The slot in the lid is more than 10 mm higher.
-- **The hook is in the way of the board.** It reaches 2.5 mm into the box at the height of the PCB.
+import math
 
-The lid is held only by its lip in the step, so it lifts off. Until the hook is redesigned, hold the lid with screws.
+def calculate_snap_fit(depth: float = 1.5, thickness: float = 1.0,
+                       material: str = "PLA") -> dict:
+    """
+    depth:     how far the catch sticks out, which is how far the beam bends (mm)
+    thickness: beam thickness (mm)
+
+    Maximum strain at the fixed end: epsilon = 3 * delta * t / (2 * L^2)
+    For PLA: E about 3500 MPa, allowable strain about 2 %
+    For PETG: E about 2100 MPa, allowable strain about 3 %
+    """
+    properties = {
+        "PLA":  {"E": 3500, "max_strain": 0.02},
+        "PETG": {"E": 2100, "max_strain": 0.03},
+        "ABS":  {"E": 2300, "max_strain": 0.03},
+    }
+    prop = properties.get(material, properties["PLA"])
+
+    # L = sqrt(3 * delta * t / (2 * epsilon_max))
+    L_min = math.sqrt(3 * depth * thickness / (2 * prop["max_strain"]))
+
+    # 1.5 times the minimum for a margin, and never shorter than 8 mm
+    L = max(L_min * 1.5, 8.0)
+
+    return {
+        "beam_length": L,
+        "beam_thickness": thickness,
+        "catch_depth": depth,
+        "material": material,
+        "E_modulus": prop["E"],
+        "max_strain": prop["max_strain"],
+        "min_length": L_min,
+        "strain_at_L": 3 * depth * thickness / (2 * L ** 2),
+    }
+
+print(calculate_snap_fit())   # beam_length 15.9 mm, min_length 10.6 mm
+```
+
+:::caution[Sizing is only half of a snap-fit]
+The formula says how long the beam must be. A hook that latches also needs the right shape. The beam must hang free from one part with an air gap behind it, so it can bend. The catch must be on its free end, and the other part needs a ledge exactly where the catch arrives when the lid is seated. A beam joined to a wall along its length cannot bend at all, however long it is. And on a printed part, the beam must bend along its layers, never across them. This is why the box in this lesson uses screws.
 :::
-
-A hook that latches needs a beam that hangs free from the lid with an air gap behind it, the catch on its free end, a ledge in the shell wall where the catch arrives when the lid is seated, and a position clear of the board and the ports.
 
 ## Lid Design
 
 <InArticleAd />
 
 
-The lid is a flat panel with a lip, a thin ring that drops 2 mm into the step of the shell, so the lid cannot slide sideways. A slot above the GPIO header (the 40-pin connector) lets a cable pass.
+The lid is a flat panel with a lip, a thin ring that drops 2 mm into the step of the shell, so the lid cannot slide sideways. A slot above the GPIO header (the 40-pin connector) lets a cable pass. The four screw ears come from `add_lid_screw_ears`, in the lid screw bosses tab above.
 
 ```python
 """
@@ -1344,7 +1422,7 @@ def add_lid_label(lid: cq.Workplane, text: str = "RPi4",
 <InArticleAd />
 
 
-The main script calls the functions in order and exports both parts. Look for the outside size, 90.0 × 61.0 mm: the 85 × 56 mm board plus 0.5 mm of clearance and a 2.0 mm wall on each side.
+The main script calls the functions in order and exports both parts. Look for the outside size, 90.0 × 61.0 mm: the 85 × 56 mm board plus 0.5 mm of clearance and a 2.0 mm wall on each side. The screw lugs at the corners add to this, 102.0 × 73.0 mm across them.
 
 ```python
 """
@@ -1389,8 +1467,8 @@ print("Adding side ventilation slots...")
 shell = add_ventilation_slots(shell, board, params, face="left")
 shell = add_ventilation_slots(shell, board, params, face="right")
 
-print("Adding snap-fit hooks...")
-shell = add_snap_hooks(shell, board, params)
+print("Adding lid screw bosses with insert holes...")
+shell = add_lid_bosses(shell, board, params)
 
 # --- Lid Generation ---
 print("Building lid...")
@@ -1399,8 +1477,8 @@ lid = make_lid(board, params)
 print("Cutting GPIO slot...")
 lid = add_gpio_slot_to_lid(lid, board, params)
 
-print("Cutting snap catch slots...")
-lid = add_snap_catches(lid, board, params)
+print("Adding lid screw ears with counterbored holes...")
+lid = add_lid_screw_ears(lid, board, params)
 
 print("Engraving label...")
 lid = add_lid_label(lid, text="RPi 4B")
@@ -1423,6 +1501,10 @@ print(f"\nEnclosure dimensions (exterior):")
 print(f"  Width:  {ext_w:.1f} mm")
 print(f"  Depth:  {ext_d:.1f} mm")
 print(f"  Height: {ext_h:.1f} mm")
+bb = shell.val().BoundingBox()
+print(f"  Across the screw lugs: {bb.xlen:.1f} x {bb.ylen:.1f} mm")
+print(f"Lid screws: {len(lid_screw_positions(board, params))} x M3 x 8, "
+      f"in M3 x 5.7 inserts (hole {params.insert_hole_dia} mm)")
 print(f"\nBoard: {board.width} x {board.height} mm")
 print(f"Mounting holes: {len(board.mounting_holes)}")
 # add_port_cutouts cuts only connectors on a board edge; the GPIO header
@@ -1448,6 +1530,8 @@ Enclosure dimensions (exterior):
   Width:  90.0 mm
   Depth:  61.0 mm
   Height: 23.6 mm
+  Across the screw lugs: 102.0 x 73.0 mm
+Lid screws: 4 x M3 x 8, in M3 x 5.7 inserts (hole 4.0 mm)
 
 Board: 85.0 x 56.0 mm
 Mounting holes: 4
@@ -1521,8 +1605,8 @@ Every printer is a little different, so measure yours before the final print.
 # After calibration, update parameters:
 params = EnclosureParams(
     pcb_tolerance=0.35,        # from step 2
-    snap_interference=0.25,    # not used by the code as listed
     lid_tolerance=0.12,        # from step 4
+    insert_hole_dia=4.1,       # from a test hole, if the insert is too tight
     # ... other params unchanged
 )
 ```
@@ -1540,8 +1624,8 @@ params = EnclosureParams(
     Replace `raspberry_pi_4_data()` with `parse_kicad_pcb("your_board.kicad_pcb")` for a rectangular KiCad board of your own.
   </Card>
 
-  <Card title="Screw Bosses" icon="setting">
-    Add a post with a hole at each corner of the shell and a matching hole in the lid. A screw into a heat-set insert (M2.5 or M3) is the strongest way to hold a lid.
+  <Card title="Smaller Lugs" icon="setting">
+    For a box with no lugs, make the inside a little larger than the board at the corners, or use a board with corner notches, and move `lid_screw_positions` inside the walls. Keep the rule: no boss may stand over the board.
   </Card>
 </CardGrid>
 
@@ -1667,7 +1751,7 @@ KiCad measures Y downward from the top edge of the board, and CadQuery measures 
 
 ### Problem 3: Snap-fit beam for a PETG sensor box
 
-A field sensor box is printed in PETG, and its lid is held by a cantilever snap hook. The catch is 1.2 mm deep, and the beam is 1.2 mm thick.
+A small PETG cover on a sensor box is opened only to change a battery, about once a year, so a cantilever snap hook holds it. The catch is 1.2 mm deep, and the beam is 1.2 mm thick.
 
 ```text
      fixed end              free end with catch
@@ -1773,7 +1857,8 @@ The motor driver gets warm, so you cut slots in the floor with `add_ventilation_
 - Read the outline, mounting holes and connectors from a KiCad `.kicad_pcb` file with your own parser
 - Chose wall thickness and clearances for a printed part
 - Generated a shell with standoffs, port openings and ventilation, and a lid with a lip
-- Sized a cantilever snap-fit from the allowable strain, and learned what a hook needs in order to latch
+- Held the lid with M3 screws in heat-set brass inserts, with bosses outside the board and clear of the ports
+- Sized a cantilever snap-fit from the allowable strain, and learned when screws are the better choice
 
 **Next up:** [Heat Sink Design & Thermal Optimization](/education/code-based-mechanical-design/heat-sink-design-thermal-optimization/) follows the heat from a chip to the air.
 
