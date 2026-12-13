@@ -379,7 +379,7 @@ $$
 
 The stress falls with the square of the thickness, while the mass grows only in proportion to it, about 14 g for each millimetre. That is the trade-off the sweep explores. The formula has no ribs, no fillet and no holes, and those are what the solver adds.
 
-Direction matters. The scripts below apply the force along Z, in the plane of the web. That presses the web straight down onto the fixed base and nothing bends: the stress is near $F / (b t) = 2$ MPa, with a local peak at the load hole, and every design passes. To study bending, the case of the estimate above and of the sensitivity table later, apply the force along Y.
+Direction matters. The scripts below apply the force along Y, across the web, so the web bends as in the estimate. They take the direction from the large flat back face of the web, whose normal is Y. For $t = 4$ mm, no ribs and a 4 mm fillet, the solver gives 122 MPa, on the inner face of the web just above the fillet. That is 5 percent above the estimate: the fillet concentrates the stress a little. The same 500 N along Z, in the plane of the web, only presses the web onto the base. Then the solver gives 12.6 MPa, all of it around the load hole, and every design passes.
 
 Three results a solver cannot be trusted for:
 
@@ -402,7 +402,9 @@ FreeCAD's FEM workbench can be driven from Python. The key objects are:
 | `Fem::ConstraintFixed` | Fixed boundary condition (zero displacement) |
 | `Fem::ConstraintForce` | Applied force load |
 | `FemMaterial` | Material properties assignment |
-| `Fem::FemSolverCalculix` | CalculiX solver configuration |
+| CalculiX solver (`makeSolverCalculiXCcxTools`) | CalculiX solver configuration |
+
+The scripts are written for FreeCAD 1.0 and later, and were run with FreeCAD 1.1. Two details catch people. A force is a quantity with a unit, and FreeCAD reads a bare number in its own base unit, the millinewton. So `force.Force = 500` applies half a newton; write `"500 N"`. And the mesh takes the part through its `Shape` property, which older versions called `Part`.
 
 <Tabs>
   <TabItem label="FEM Setup">
@@ -472,10 +474,11 @@ def setup_fem_analysis(
 
     # --- Create mesh with Gmsh ---
     femmesh = ObjectsFem.makeMeshGmsh(doc, "FEMMeshGmsh")
-    femmesh.Part = shape_obj
+    femmesh.Shape = shape_obj  # called Part before FreeCAD 1.0
     femmesh.CharacteristicLengthMax = mesh_size
     femmesh.CharacteristicLengthMin = mesh_size / 4
     femmesh.ElementOrder = "2nd"  # Quadratic elements
+    femmesh.HighOrderOptimize = "Optimization"  # no inverted elements
     femmesh.Algorithm2D = "Frontal"
     femmesh.Algorithm3D = "Delaunay"
 
@@ -507,7 +510,7 @@ def setup_fem_analysis(
 
     # --- Force load on the web hole ---
     force = ObjectsFem.makeConstraintForce(doc, "AppliedForce")
-    force.Force = force_magnitude  # Newtons
+    force.Force = f"{force_magnitude} N"  # a bare number is read as mN
 
     # Select the cylindrical face of the load hole
     # (the hole near the top of the web)
@@ -525,22 +528,32 @@ def setup_fem_analysis(
         force.References = [
             (shape_obj, load_faces[0][0])
         ]
-    # Direction: along the normal of the flat bottom face (the Z axis).
-    # Check the arrow in the FreeCAD GUI and switch Reversed if it
-    # does not point downward (-Z).
-    if bottom_faces:
-        force.Direction = (shape_obj, [bottom_faces[0][0]])
-    force.Reversed = False
+    # Direction: across the web, along Y, so that the web bends.
+    # Take it from the web's large flat back face, whose normal is Y.
+    # Choosing the largest flat face with a Y normal keeps the ribs
+    # and the fillet out of the choice.
+    web_face, web_area = None, 0.0
+    for i, face in enumerate(shape_obj.Shape.Faces):
+        if face.Surface.TypeId == "Part::GeomPlane":
+            n = face.normalAt(0, 0)
+            if abs(abs(n.y) - 1.0) < 1e-6 and face.Area > web_area:
+                web_face, web_area = "Face" + str(i + 1), face.Area
+    force.Direction = (shape_obj, [web_face])
+    doc.recompute()
+    # Push the web away from the base (+Y), as in the hand estimate
+    if force.DirectionVector.y < 0:
+        force.Reversed = not force.Reversed
+        doc.recompute()
     analysis.addObject(force)
 
     # --- Solver: CalculiX ---
-    solver = ObjectsFem.makeSolverCalculix(doc, "CalculiX")
+    solver = ObjectsFem.makeSolverCalculiXCcxTools(doc, "CalculiX")
     solver.WorkingDir = output_dir
     solver.AnalysisType = "static"
     solver.GeometricalNonlinearity = "linear"
     solver.MaterialNonlinearity = "linear"
     solver.EigenmodesCount = 0
-    solver.IterationsMaximum = 2000
+    solver.IncrementsMaximum = 2000  # was IterationsMaximum before 1.0
     analysis.addObject(solver)
 
     # --- Run solver ---
@@ -549,7 +562,7 @@ def setup_fem_analysis(
     from femtools import ccxtools
     fea = ccxtools.FemToolsCcx(analysis, solver)
     fea.update_objects()
-    fea.setup_working_dir()
+    fea.setup_working_dir(output_dir)
     fea.setup_ccx()
 
     message = fea.check_prerequisites()
@@ -748,7 +761,7 @@ DESIGN_CONSTRAINTS = {
     "max_von_mises_MPa": 276 / 2.0,  # σ_y / safety factor 2.0
     "max_displacement_mm": 0.5,        # Stiffness requirement
     "applied_force_N": 500,            # Load case
-    "force_direction": (0, 0, -1),     # Downward (-Z)
+    "force_direction": (0, 1, 0),      # Across the web (+Y), bending it
 }
 
 print(f"Allowable stress: {DESIGN_CONSTRAINTS['max_von_mises_MPa']:.0f} MPa")
@@ -783,8 +796,9 @@ from itertools import product
 from typing import List, Dict, Tuple
 
 # === Configuration ===
-WORK_DIR = "/tmp/bracket_optimization/"
-FREECAD_PATH = "freecadcmd"  # FreeCAD command-line executable
+# A folder in your home: a Snap FreeCAD has its own private /tmp
+WORK_DIR = os.path.expanduser("~/bracket_optimization/")
+FREECAD_PATH = "freecadcmd"  # "freecad.cmd" on a Snap install
 FORCE_N = 500.0
 MESH_SIZE = 2.0  # mm
 
@@ -869,10 +883,13 @@ try:
 
     # Mesh
     femmesh = ObjectsFem.makeMeshGmsh(doc, "FEMMesh")
-    femmesh.Part = shape
+    femmesh.Shape = shape  # called Part before FreeCAD 1.0
     femmesh.CharacteristicLengthMax = MESH_SIZE
     femmesh.CharacteristicLengthMin = MESH_SIZE / 4
     femmesh.ElementOrder = "2nd"
+    # Untangle curved elements at the small rib fillets; without this
+    # CalculiX can stop on a "nonpositive jacobian"
+    femmesh.HighOrderOptimize = "Optimization"
 
     from femmesh.gmshtools import GmshTools
     gmsh_tools = GmshTools(femmesh)
@@ -890,7 +907,7 @@ try:
 
     # Force on web hole
     force = ObjectsFem.makeConstraintForce(doc, "Force")
-    force.Force = FORCE_N
+    force.Force = str(FORCE_N) + " N"  # a bare number is read as mN
     for i, face in enumerate(shape.Shape.Faces):
         com = face.CenterOfMass
         if (com.z > 30 and
@@ -899,12 +916,25 @@ try:
             abs(face.Surface.Radius - 3.25) < 0.01):
             force.References = [(shape, "Face" + str(i+1))]
             break
-    # Force along the normal of the bottom face (the Z axis)
-    force.Direction = (shape, [bottom_face])
+    # Force across the web, along Y. The direction comes from the web's
+    # large flat back face, whose normal is Y. Taking the largest flat
+    # face with a Y normal keeps ribs and fillets out of the choice.
+    web_face, web_area = None, 0.0
+    for i, face in enumerate(shape.Shape.Faces):
+        if face.Surface.TypeId == "Part::GeomPlane":
+            n = face.normalAt(0, 0)
+            if abs(abs(n.y) - 1.0) < 1e-6 and face.Area > web_area:
+                web_face, web_area = "Face" + str(i+1), face.Area
+    force.Direction = (shape, [web_face])
+    doc.recompute()
+    # Push the web away from the base (+Y), the load of the hand estimate
+    if force.DirectionVector.y < 0:
+        force.Reversed = not force.Reversed
+        doc.recompute()
     analysis.addObject(force)
 
     # Solver
-    solver = ObjectsFem.makeSolverCalculix(doc, "Solver")
+    solver = ObjectsFem.makeSolverCalculiXCcxTools(doc, "Solver")
     solver.WorkingDir = OUTPUT_DIR
     solver.AnalysisType = "static"
     solver.GeometricalNonlinearity = "linear"
@@ -916,7 +946,7 @@ try:
     from femtools import ccxtools
     fea = ccxtools.FemToolsCcx(analysis, solver)
     fea.update_objects()
-    fea.setup_working_dir()
+    fea.setup_working_dir(OUTPUT_DIR)
     fea.setup_ccx()
     msg = fea.check_prerequisites()
     if not msg:
@@ -939,6 +969,8 @@ try:
                 "max_von_mises_MPa": max(vm),
                 "mean_von_mises_MPa": sum(vm)/len(vm),
                 "n_nodes": len(vm),
+                "max_displacement_mm": max(result_obj.DisplacementLengths),
+                "force_direction": list(force.DirectionVector),
                 "status": "success"
             }}
         else:
@@ -990,6 +1022,7 @@ def run_single_analysis(
         result = subprocess.run(
             [FREECAD_PATH, "--console", script_path],
             capture_output=True, text=True,
+            stdin=subprocess.DEVNULL,  # the console exits at end of input
             timeout=300,  # 5 minute timeout per analysis
         )
     except subprocess.TimeoutExpired:
@@ -1059,7 +1092,7 @@ def run_optimization():
 ```
 
 :::tip[Practical Runtime]
-With a 2 mm mesh each analysis takes 1 to 2 minutes on a laptop, so 125 designs take 2 to 4 hours. While you develop the scripts, use 3 values per dimension (27 designs, about 30 minutes) or a mesh of 3 to 4 mm.
+With a 2 mm mesh, a design with no ribs took 17 to 85 s on a desktop with FreeCAD 1.1, about 45 s on average, so the 25 designs with no ribs took 19 minutes. Designs with ribs and a fillet are slower, 100 to 300 s, because the small rib fillets make the mesh much finer, and some of them fail to mesh or reach the five-minute limit. While you develop the scripts, use 3 values per dimension (27 designs) or a mesh of 3 to 4 mm.
 :::
 
 ## Pareto Front Analysis
@@ -1349,6 +1382,26 @@ def results_summary_table(
   </TabItem>
 </Tabs>
 
+## What the sweep gave
+
+We ran the scripts above for the 25 designs with no ribs: every wall thickness with every fillet radius. The table gives the highest von Mises stress in MPa. Each row costs about 2 g more from a 1 mm to an 8 mm fillet: 28.3 to 30.5 g at 2 mm, 56.6 to 58.8 g at 4 mm, 84.8 to 87.0 g at 6 mm.
+
+| $t$ (mm) | $r_f$ = 1 | 2 | 4 | 6 | 8 | Hand estimate |
+|---|---|---|---|---|---|---|
+| 2 | 595 | 507 | 425 | 398 | 388 | 469 |
+| 3 | 299 | 244 | 189 | 176 | 173 | 208 |
+| 4 | 196 | 152 | 122 | 111 | 103 | 117 |
+| 5 | 132 | 101 | 80 | 72 | 66 | 75 |
+| 6 | 100 | 76 | 60 | 52 | 49 | 52 |
+
+The rows with a 4 mm fillet stay within 20 percent of the hand estimate. Values above 276 MPa are past yield, so only their trend means something.
+
+`find_pareto_front` keeps 21 of the 25 designs. The four it drops all have a 1 or 2 mm fillet on a wall of 4 mm or more: a thinner wall with a larger fillet is lighter and less stressed. `select_best_design` returns $t = 4$ mm with a 4 mm fillet: 57.1 g at 122 MPa, under the 138 MPa limit. Its web top moves 0.59 mm, more than the 0.5 mm allowed. With the deflection limit added, the choice becomes the 8 mm fillet: 58.8 g, 103 MPa and 0.49 mm.
+
+:::caution[The designs with ribs]
+In this generator a rib ends on the web in a sharp corner, and the peak stress moves to that rib tip. Its value depends on the mesh. For $t = 3$ mm, one rib and a 4 mm fillet, two meshes gave 123 and 153 MPa, and the same design with no ribs gives 189 MPa. So the ribs help, but by an amount the sweep cannot state. Many designs with ribs also failed to mesh or to solve within five minutes. Round the rib tips before you trust a sweep over the rib count.
+:::
+
 ## Interpreting the Pareto Front
 
 <InArticleAd />
@@ -1359,7 +1412,7 @@ The plot has mass on the horizontal axis and stress on the vertical axis. Read i
 <Steps>
 1. **Left end of the front**: light designs with high stress. Thin walls, no ribs, small fillets.
 
-2. **Right end of the front**: heavy designs with low stress. Thick walls, many ribs, large fillets.
+2. **Right end of the front**: heavy designs with low stress. Thick walls and large fillets.
 
 3. **The knee**: the bend in the front, where each added gram starts to buy much less stress. Good designs are often near it.
 
@@ -1432,16 +1485,16 @@ def sensitivity_analysis(results: List[Dict]):
 # sensitivity_analysis(all_results)
 ```
 
-What to expect for an L-bracket whose web is bent by the load. These are trends from the mechanics, not printed results of a run:
+What the 25 designs with no ribs show:
 
 | Parameter | Effect on Stress | Effect on Mass | Sensitivity |
 |-----------|-----------------|----------------|-------------|
-| Wall thickness $t$ | Strong reduction (inverse square) | Strong increase (linear) | **Highest** |
-| Rib count $n_r$ | Moderate reduction (ribs brace the junction) | Small increase per rib | **Medium** |
-| Fillet radius $r_f$ | Moderate reduction (stress concentration relief) | Negligible increase | **Medium** (stress only) |
+| Wall thickness $t$ | 425 to 60 MPa from 2 to 6 mm, with a 4 mm fillet: a little less than the inverse square | 28.8 to 85.3 g, about 14 g per mm | **Highest** |
+| Fillet radius $r_f$ | A third to a half lower from 1 to 8 mm: 196 to 103 MPa at 4 mm | At most 2.2 g | **High**, and almost free |
+| Rib count $n_r$ | Lower, but the peak moves to the rib tip and depends on the mesh | Small increase per rib | Not measured reliably |
 
 :::note[Key Insight]
-Wall thickness moves both mass and stress most. A fillet is almost free: it lowers the stress and adds very little mass. Ribs lower the stress at a moderate cost in mass. A usual order of work: make the fillet as large as fits, add one or two ribs, then find the thinnest wall that meets the stress limit.
+Wall thickness moves both mass and stress most. A fillet is almost free: from 1 to 8 mm it cuts the peak stress by a third to a half and adds about 2 g. Ribs can lower the stress further, but only once their tips are rounded can the solver say by how much. A usual order of work: make the fillet as large as fits, then find the thinnest wall that meets the stress and deflection limits, then try ribs with rounded tips.
 :::
 
 ## Complete Capstone Workflow
@@ -1528,8 +1581,8 @@ def export_final_design(
         },
         "load_case": {
             "applied_force_N": 500,
-            "direction": "Downward (-Z) on web hole",
-            "boundary_condition": "Fixed base plate (4 bolt holes)",
+            "direction": "Across the web (+Y) on the load hole",
+            "boundary_condition": "Bottom face of the base fixed",
         },
         "optimization": {
             "total_configurations_evaluated": len(results),
@@ -1695,7 +1748,7 @@ A gear motor hangs on the web of the L-bracket. When the motor starts, its react
 
    $$m = 5400 \times 4 \times 0.0027 = 58.3 \text{ g}$$ ✅
 
-5. **Answer and check.** <span data-check="3.69" data-unit="mm" data-label="Smallest thickness" /> <span data-check="4" data-unit="mm" data-label="Thickness chosen" data-tol="0.1" /> <span data-check="117" data-unit="MPa" data-label="Stress at 4 mm" /> <span data-check="2.36" data-unit="" data-label="Safety factor against yield" /> <span data-check="58.3" data-unit="g" data-label="Mass of base and web" /> A 4 mm web carries 117 MPa with a safety factor of 2.36 and weighs about 58 g before holes, fillet and ribs. This matches the 117 MPa of the lesson's own estimate. In the solver, expect a higher peak at the inside corner, which the formula does not see. ✅
+5. **Answer and check.** <span data-check="3.69" data-unit="mm" data-label="Smallest thickness" /> <span data-check="4" data-unit="mm" data-label="Thickness chosen" data-tol="0.1" /> <span data-check="117" data-unit="MPa" data-label="Stress at 4 mm" /> <span data-check="2.36" data-unit="" data-label="Safety factor against yield" /> <span data-check="58.3" data-unit="g" data-label="Mass of base and web" /> A 4 mm web carries 117 MPa with a safety factor of 2.36 and weighs about 58 g before holes, fillet and ribs. This matches the 117 MPa of the lesson's own estimate. The solver gives a little more, 122 MPa with a 4 mm fillet and no ribs, just above the fillet, which the formula does not see. ✅
 
 </Steps>
 
@@ -1790,7 +1843,7 @@ A sweep printed these six rows (a short example set, not the output of the lesso
 
 ### Problem 4: A sweep where every design passes
 
-A colleague runs the lesson's scripts and reports that all 125 brackets stay below 10 MPa, so the 2 mm wall is "good enough". The scripts apply the 500 N along Z, in the plane of the web.
+A colleague runs a copy of the lesson's scripts and reports that every bracket stays far below the limit, so the 2 mm wall is "good enough". Their copy takes the force direction from the bottom face, so the 500 N acts along Z, in the plane of the web. Their run peaks at 12.6 MPa at 4 mm and 25 MPa at 2 mm, both at the load hole.
 
 ```text
         load along Z           load along Y
@@ -1826,7 +1879,7 @@ A colleague runs the lesson's scripts and reports that all 125 brackets stay bel
 
    $$\frac{469}{4.17} = \frac{6a}{t} = \frac{6 \times 37.5}{2} = 112.5$$ ✅
 
-4. **Answer and check.** <span data-check="4.17" data-unit="MPa" data-label="Stress at 2 mm, load along Z" /> <span data-check="469" data-unit="MPa" data-label="Stress at 2 mm, load along Y" /> <span data-check="112.5" data-unit="" data-label="Ratio at 2 mm" /> Along Z the 2 mm wall sees 4.17 MPa and looks safe; along Y it sees 469 MPa, far above the 276 MPa yield. The sweep was right about the wrong load. Before the 125 runs, run one design and compare it with the hand estimate; a factor of 100 shows that the load direction is wrong. ✅
+4. **Answer and check.** <span data-check="4.17" data-unit="MPa" data-label="Stress at 2 mm, load along Z" /> <span data-check="469" data-unit="MPa" data-label="Stress at 2 mm, load along Y" /> <span data-check="112.5" data-unit="" data-label="Ratio at 2 mm" /> Along Z the 2 mm wall sees 4.17 MPa and looks safe; along Y it sees 469 MPa, far above the 276 MPa yield. The sweep was right about the wrong load. Before the 125 runs, run one design and compare it with the hand estimate. At 4 mm the colleague's solver gives 12.6 MPa against 117 MPa by hand. A factor of nine is far more than a mesh changes; it shows that the load direction is wrong. Along Y the solver gives 122 MPa at 4 mm and 425 MPa at 2 mm, close to the estimate. ✅
 
 </Steps>
 
